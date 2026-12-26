@@ -44,11 +44,13 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 func _ready() -> void:
 	_rng.randomize()
+	var steps_bus: StringName = _ensure_footstep_bus()
 	for path: String in FOOT_PATHS:
 		var stream: AudioStream = load(path) as AudioStream
 		if stream != null:
 			_foot_streams.append(stream)
-	_steps_player = _make_player(null, -8.5)
+	_steps_player = _make_player(null, -16.5)
+	_steps_player.bus = steps_bus
 
 	for path: String in ENGINE_PATHS:
 		var wav: AudioStreamWAV = load(path) as AudioStreamWAV
@@ -64,7 +66,8 @@ func _ready() -> void:
 			_engine_players.append(ep)
 
 	var start_wav: AudioStream = load(ENGINE_START_PATH) as AudioStream
-	_starter_player = _make_player(start_wav, -7.5)
+	_starter_player = _make_player(start_wav, -11.5)
+	_starter_player.pitch_scale = 0.90
 
 	var squeal_wav: AudioStreamWAV = load(TIRE_SQUEAL_PATH) as AudioStreamWAV
 	if squeal_wav != null:
@@ -77,12 +80,27 @@ func _ready() -> void:
 		squeal_wav.loop_end = maxi(sframes, 1)
 	_squeal_player = _make_player(squeal_wav, -60.0)
 
-	_door_player = _make_player(_make_door_thud(), -5.0)
+	_door_player = _make_player(_make_door_thud(), -6.5)
 
 	EventBus.vehicle_drivetrain_updated.connect(_on_drivetrain_updated)
 	EventBus.vehicle_door_sfx.connect(_on_door_sfx)
 	EventBus.vehicle_engine_start_sfx.connect(_on_engine_start_sfx)
 	EventBus.player_exited_vehicle.connect(_on_exited_vehicle)
+
+
+func _ensure_footstep_bus() -> StringName:
+	var bus_name: StringName = &"Footsteps"
+	var idx: int = AudioServer.get_bus_index(bus_name)
+	if idx == -1:
+		idx = AudioServer.bus_count
+		AudioServer.add_bus(idx)
+		AudioServer.set_bus_name(idx, bus_name)
+		AudioServer.set_bus_send(idx, &"Master")
+		var lp: AudioEffectLowPassFilter = AudioEffectLowPassFilter.new()
+		lp.cutoff_hz = 920.0
+		lp.resonance = 0.35
+		AudioServer.add_bus_effect(idx, lp)
+	return bus_name
 
 
 func _physics_process(delta: float) -> void:
@@ -98,18 +116,20 @@ func _tick_footsteps() -> void:
 	if player.has_method("is_transitioning_vehicle") and bool(player.call("is_transitioning_vehicle")):
 		return
 	var hspeed: float = Vector2(player.velocity.x, player.velocity.z).length()
-	if hspeed < 0.75 or _step_cd > 0.0:
+	if hspeed < 0.70 or _step_cd > 0.0:
 		return
 	var idx: int = _rng.randi_range(0, _foot_streams.size() - 1)
 	if _foot_streams.size() > 1 and idx == _last_foot_idx:
 		idx = (idx + 1) % _foot_streams.size()
 	_last_foot_idx = idx
-	var sprinting: bool = hspeed > 5.0
+	var sprinting: bool = hspeed > 4.8
+	var jogging: bool = hspeed > 3.4
 	_steps_player.stream = _foot_streams[idx]
-	_steps_player.volume_db = -7.0 if sprinting else -10.5
-	_steps_player.pitch_scale = _rng.randf_range(0.95, 1.12) if sprinting else _rng.randf_range(0.88, 1.03)
+	_steps_player.volume_db = -12.0 if sprinting else (-14.5 if jogging else -17.5)
+	_steps_player.pitch_scale = _rng.randf_range(0.86, 0.98) if sprinting else _rng.randf_range(0.76, 0.88)
 	_steps_player.play()
-	_step_cd = 0.28 if sprinting else 0.44
+	# Matched directly to UAL1 half-cycle step timings.
+	_step_cd = 0.31 if sprinting else (0.41 if jogging else 0.56)
 
 
 func _tick_engine(delta: float) -> void:

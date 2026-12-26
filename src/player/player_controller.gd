@@ -13,12 +13,12 @@ enum ActionState {
 	EXITING_CAR = 3,
 }
 
-@export var walk_speed: float = 3.2
-@export var sprint_speed: float = 6.6
-@export var acceleration: float = 17.0
-@export var air_acceleration: float = 5.5
-@export var deceleration: float = 20.0
-@export var turn_speed: float = 13.0
+@export var walk_speed: float = 3.0
+@export var sprint_speed: float = 6.5
+@export var acceleration: float = 10.5
+@export var air_acceleration: float = 5.0
+@export var deceleration: float = 13.0
+@export var turn_speed: float = 9.5
 @export var jump_velocity: float = 5.4
 @export var custom_gravity: float = 14.0
 @export var coyote_duration: float = 0.12
@@ -161,7 +161,7 @@ func _tick_entering_car(delta: float) -> void:
 			global_position += step_dir * minf(dist, 4.2 * delta)
 			var move_yaw: float = atan2(-step_dir.x, -step_dir.z)
 			visual_root.rotation.y = lerp_angle(visual_root.rotation.y, move_yaw, minf(14.0 * delta, 1.0))
-			_play_animation("walk", 0.1, 1.35)
+			_play_animation("ual_walk", 0.14, 1.25)
 		else:
 			_trans_phase = 1
 			_trans_timer = 0.0
@@ -170,11 +170,10 @@ func _tick_entering_car(delta: float) -> void:
 			to_car.y = 0.0
 			if to_car.length_squared() > 0.001:
 				visual_root.rotation.y = atan2(-to_car.x, -to_car.z)
-			_play_animation("car_enter", 0.08, 1.65)
+			_play_animation("car_enter", 0.12, 1.5)
 	elif _trans_phase == 1:
-		var t: float = clampf(_trans_timer / 0.56, 0.0, 1.0)
-		visual_root.position.y = lerpf(0.0, -0.18, t)
-		if _trans_timer >= 0.56:
+		visual_root.position.y = 0.0
+		if _trans_timer >= 0.48:
 			var car: Node3D = _target_car
 			_target_car = null
 			visual_root.position = Vector3.ZERO
@@ -184,14 +183,13 @@ func _tick_entering_car(delta: float) -> void:
 
 func _tick_exiting_car(delta: float) -> void:
 	_trans_timer += delta
-	var t: float = clampf(_trans_timer / 0.52, 0.0, 1.0)
-	visual_root.position.y = lerpf(-0.14, 0.0, t)
-	if _trans_timer >= 0.52:
+	visual_root.position.y = 0.0
+	if _trans_timer >= 0.48:
 		visual_root.position = Vector3.ZERO
 		_state = ActionState.ON_FOOT
 		collision_shape.set_deferred("disabled", false)
 		interaction_sensor.set_sensor_enabled(true)
-		_play_animation("idle", 0.14, 1.0)
+		_play_animation("idle", 0.18, 1.0)
 
 
 func _abort_vehicle_transition() -> void:
@@ -265,13 +263,13 @@ func _update_visuals_and_animation(horizontal_velocity: Vector3, delta: float, o
 	elif _land_timer > 0.0 and speed < 1.6:
 		_play_animation("jump_land", 0.08, 1.75)
 	elif speed > 4.8:
-		_play_animation("sprint", 0.12, clampf(speed / 6.2, 0.94, 1.16))
-	elif speed > 3.5:
-		_play_animation("jog", 0.12, clampf(speed / 4.2, 0.92, 1.2))
-	elif speed > 0.22:
-		_play_animation("walk", 0.15, clampf(speed / 2.8, 0.85, 1.3))
+		_play_animation("sprint", 0.16, clampf(speed / 6.1, 0.92, 1.15))
+	elif speed > 3.4:
+		_play_animation("jog", 0.18, clampf(speed / 4.2, 0.90, 1.18))
+	elif speed > 0.20:
+		_play_animation("ual_walk", 0.20, clampf(speed / 2.2, 0.85, 1.32))
 	else:
-		_play_animation("idle", 0.18, 1.0)
+		_play_animation("idle", 0.22, 1.0)
 
 
 func _play_animation(anim_name: String, blend: float, speed_scale: float) -> void:
@@ -305,11 +303,11 @@ func _on_exited_vehicle(vehicle: Node3D) -> void:
 	_state = ActionState.EXITING_CAR
 	_trans_timer = 0.0
 	visible = true
-	visual_root.position = Vector3(0.0, -0.14, 0.0)
+	visual_root.position = Vector3.ZERO
 	var to_away: Vector3 = global_position - vehicle.global_position
 	to_away.y = 0.0
 	if to_away.length_squared() > 0.001:
 		visual_root.rotation.y = atan2(-to_away.x, -to_away.z)
 	camera_pivot.set_yaw(vehicle.global_transform.basis.get_euler().y)
 	camera_pivot.set_active(true)
-	_play_animation("car_exit", 0.05, 1.65)
+	_play_animation("car_exit", 0.08, 1.65)

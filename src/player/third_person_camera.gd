@@ -7,7 +7,7 @@ extends Node3D
 @export var mouse_sensitivity: float = 0.004
 @export var min_pitch_deg: float = -32.0
 @export var max_pitch_deg: float = 52.0
-@export var look_zone_start_ratio: float = 0.30
+@export var look_zone_start_ratio: float = 0.50
 
 @onready var spring_arm: SpringArm3D = $SpringArm3D
 @onready var camera: Camera3D = $SpringArm3D/Camera3D

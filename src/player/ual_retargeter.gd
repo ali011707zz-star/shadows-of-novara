@@ -34,6 +34,7 @@ const BONE_MAP: Array = [
 
 ## [output_name, source_ual_clip, loop_mode, sample_fps]
 const CLIP_SPECS: Array = [
+	["ual_walk", "Walk", Animation.LOOP_LINEAR, 24.0],
 	["sprint", "Sprint", Animation.LOOP_LINEAR, 24.0],
 	["jog", "Jog_Fwd", Animation.LOOP_LINEAR, 24.0],
 	["jump_start", "Jump_Start", Animation.LOOP_NONE, 24.0],
@@ -220,8 +221,8 @@ static func _bake_clip_pure(
 		var g_cache: Dictionary = {}
 		var hips_g: Transform3D = _eval_bone_global(ual_hips_idx, t, src_anim, pos_tracks, rot_tracks, ual_parents, ual_rest_pos, ual_rest_rot, ual_root_xform, g_cache)
 		var avatar_pelvis: Vector3 = Vector3(0.0, hips_g.origin.y * hip_scale, 0.0)
-		if src_name == "Sprint" or src_name == "Jog_Fwd":
-			avatar_pelvis.y = clampf(avatar_pelvis.y, rb_pelvis_rest_y - 0.16, rb_pelvis_rest_y + 0.14)
+		if src_name == "Walk" or src_name == "Sprint" or src_name == "Jog_Fwd":
+			avatar_pelvis.y = clampf(avatar_pelvis.y, rb_pelvis_rest_y - 0.14, rb_pelvis_rest_y + 0.12)
 		dst.track_insert_key(pelvis_pos_ti, t, bip_inv * avatar_pelvis)
 
 		var solved_g: Dictionary = {}

@@ -70,11 +70,15 @@ func _run_all() -> void:
 	_assert_true(env_node != null and env_node.environment.sky.sky_material is PanoramaSkyMaterial, "Real Poly Haven HDRI PanoramaSkyMaterial active")
 	_assert_true(city_blocks != null and city_blocks.get_child_count() >= 45, "Realistic Novara district populated & batched (%d nodes)" % (city_blocks.get_child_count() if city_blocks else 0))
 
-	# 4. LTR HUD Lock
+	# 4. LTR HUD Lock + Hidden Dynamic Following Joystick
 	var safe_margin: Control = hud.get_node("SafeMargin") as Control
 	var on_foot_hud: Control = hud.get_node("SafeMargin/OnFootHUD") as Control
 	var driving_hud: Control = hud.get_node("SafeMargin/DrivingHUD") as Control
+	var vj: Control = on_foot_hud.get_node("VirtualJoystick") as Control
+	var cam_pivot: Node = player.get_node("CameraPivot")
 	_assert_true(safe_margin.layout_direction == Control.LAYOUT_DIRECTION_LTR and on_foot_hud.layout_direction == Control.LAYOUT_DIRECTION_LTR and driving_hud.layout_direction == Control.LAYOUT_DIRECTION_LTR, "Touch HUD locked to LTR")
+	_assert_true(int(vj.get("visibility_mode")) == 1 and int(vj.get("joystick_mode")) == 2, "VirtualJoystick hidden until touched & smoothly Following")
+	_assert_true(float(cam_pivot.get("look_zone_start_ratio")) >= 0.48, "Camera look zone isolated to right half")
 
 	# 5. Planar PBR (NO triplanar!) + Ground Stance Check
 	var ground_mesh: MeshInstance3D = arena.get_node("Ground/MeshInstance3D") as MeshInstance3D
@@ -89,11 +93,11 @@ func _run_all() -> void:
 	_assert_true(rb_ap != null, "RocketboxAnimationPlayer created")
 	if rb_ap != null:
 		var missing_clips: Array[String] = []
-		for clip: String in ["idle", "walk", "sprint", "jog", "jump_start", "jump_air", "jump_land", "car_enter", "car_exit"]:
+		for clip: String in ["idle", "ual_walk", "sprint", "jog", "jump_start", "jump_air", "jump_land", "car_enter", "car_exit"]:
 			if not rb_ap.has_animation(clip):
 				missing_clips.append(clip)
 		_assert_true(missing_clips.is_empty(), "All native & retargeted UAL1 clips loaded (missing=%s)" % str(missing_clips))
-		for clip_chk: String in ["sprint", "jog", "jump_start", "car_enter"]:
+		for clip_chk: String in ["ual_walk", "sprint", "jog", "jump_start", "car_enter"]:
 			var anim: Animation = rb_ap.get_animation(clip_chk)
 			var thigh_range: float = _bone_rot_range(anim, "Bip01 L Thigh")
 			var arm_range: float = _bone_rot_range(anim, "Bip01 L UpperArm")
@@ -102,8 +106,8 @@ func _run_all() -> void:
 	# 7. Real Walk -> Sprint -> Jump Test
 	var start_pos: Vector3 = player.global_position
 	Input.action_press("move_forward")
-	await _step_physics(25)
-	_assert_true(String(player.call("get_current_animation")) == "walk", "Walk clip active (%s)" % String(player.call("get_current_animation")))
+	await _step_physics(32)
+	_assert_true(String(player.call("get_current_animation")) == "ual_walk", "Elegant UAL1 walk clip active (%s)" % String(player.call("get_current_animation")))
 	Input.action_press("sprint")
 	await _step_physics(30)
 	_assert_true(String(player.call("get_current_animation")) == "sprint", "Real retargeted Sprint clip active (%s)" % String(player.call("get_current_animation")))
