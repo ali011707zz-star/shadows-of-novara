@@ -66,11 +66,17 @@ jobs:
           sudo ln -sf "/tmp/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
           godot --version
 
-      - name: Create debug keystore and Godot Android editor settings
+      - name: Restore persistent debug keystore and Godot Android editor settings
+        env:
+          ANDROID_DEBUG_KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
         run: |
           SDK_PATH="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           mkdir -p ~/.android ~/.config/godot ~/.local/share/godot/keystores
-          if [ ! -f ~/.local/share/godot/keystores/debug.keystore ]; then
+          if [ -n "${ANDROID_DEBUG_KEYSTORE_B64}" ]; then
+            echo "${ANDROID_DEBUG_KEYSTORE_B64}" | base64 -d > ~/.local/share/godot/keystores/debug.keystore
+            echo "Restored persistent debug keystore from GitHub Secrets."
+          else
+            echo "WARNING: ANDROID_DEBUG_KEYSTORE_B64 secret missing; generating ephemeral debug keystore."
             keytool -genkeypair -v \
               -keystore ~/.local/share/godot/keystores/debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \

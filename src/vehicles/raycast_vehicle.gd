@@ -1,7 +1,8 @@
 class_name RaycastVehicle
 extends RigidBody3D
 ## Custom 4x RayCast3D vehicle built for stable 60Hz Jolt Physics on Android.
-## Drives the real Kenney Car Kit GLB wheel nodes directly for steering, spin, and travel.
+## Clones OVCS Generic Sedan's Wheel mesh across all 4 corners, animates steering wheel,
+## and drives the car's real taillight glass materials dynamically.
 
 @export var config: VehicleConfig
 
@@ -11,8 +12,7 @@ extends RigidBody3D
 @onready var ray_rr: RayCast3D = $WheelRays/RayRR
 
 @onready var car_model: Node3D = $CarModel
-@onready var brake_light_l: MeshInstance3D = $BrakeLightL
-@onready var brake_light_r: MeshInstance3D = $BrakeLightR
+@onready var wheel_visuals_root: Node3D = $WheelVisuals
 @onready var interactable: InteractableComponent = $InteractableComponent
 @onready var exit_left: Marker3D = $ExitLeft
 @onready var exit_right: Marker3D = $ExitRight
@@ -20,9 +20,9 @@ extends RigidBody3D
 
 var _rays: Array[RayCast3D] = []
 var _model_wheels: Array[Node3D] = []
-var _model_wheel_rest_y: PackedFloat32Array = PackedFloat32Array([0.3, 0.3, 0.3, 0.3])
+var _steer_wheel: Node3D = null
+var _taillight_mats: Array[StandardMaterial3D] = []
 var _prev_compressions: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
-var _brake_mat: StandardMaterial3D = null
 
 var _is_driven: bool = false
 var _steer_angle: float = 0.0
@@ -43,36 +43,52 @@ func _ready() -> void:
 	angular_damp = 0.65
 
 	_rays = [ray_fl, ray_fr, ray_rl, ray_rr]
-	var max_ray_len: float = config.suspension_rest_dist + config.wheel_radius + 0.32
+	var max_ray_len: float = config.suspension_rest_dist + config.wheel_radius + 0.28
 	for ray: RayCast3D in _rays:
 		ray.target_position = Vector3(0.0, -max_ray_len, 0.0)
 		ray.collision_mask = 1
 		ray.exclude_parent = true
 
-	_bind_model_wheels()
-	if brake_light_l != null and brake_light_l.material_override is StandardMaterial3D:
-		_brake_mat = (brake_light_l.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
-		brake_light_l.material_override = _brake_mat
-		if brake_light_r != null:
-			brake_light_r.material_override = _brake_mat
+	_setup_ovcs_visuals()
 
 	if interactable != null:
 		interactable.interacted.connect(_on_interacted)
 
 
-func _bind_model_wheels() -> void:
-	var wheel_names: Array[String] = [
-		"wheel-front-left",
-		"wheel-front-right",
-		"wheel-back-left",
-		"wheel-back-right",
-	]
-	_model_wheels.clear()
-	for i: int in range(wheel_names.size()):
-		var w: Node3D = car_model.find_child(wheel_names[i], true, false) as Node3D
-		_model_wheels.append(w)
-		if w != null:
-			_model_wheel_rest_y[i] = w.position.y
+func _setup_ovcs_visuals() -> void:
+	var template_wheel: MeshInstance3D = car_model.find_child("Wheel", true, false) as MeshInstance3D
+	_steer_wheel = car_model.find_child("Cockpit_Steer", true, false) as Node3D
+
+	if template_wheel != null and template_wheel.mesh != null:
+		template_wheel.visible = false
+		var wheel_mesh: Mesh = template_wheel.mesh
+		for i: int in range(4):
+			var pivot: Node3D = Node3D.new()
+			pivot.name = "WheelPivot_%d" % i
+			var mi: MeshInstance3D = MeshInstance3D.new()
+			mi.name = "WheelMesh"
+			mi.mesh = wheel_mesh
+			# Rotate right-side wheels 180 deg around Y so rim spokes face outward cleanly.
+			if i == 1 or i == 3:
+				mi.rotation.y = PI
+			pivot.add_child(mi)
+			pivot.position = Vector3(_rays[i].position.x, config.wheel_radius, _rays[i].position.z)
+			wheel_visuals_root.add_child(pivot)
+			_model_wheels.append(pivot)
+
+	# Enable real emissive braking glow directly on OVCS taillight glass surfaces.
+	var body_mi: MeshInstance3D = car_model.find_child("Body", true, false) as MeshInstance3D
+	if body_mi != null and body_mi.mesh != null:
+		for s: int in range(body_mi.mesh.get_surface_count()):
+			var mat: Material = body_mi.mesh.surface_get_material(s)
+			if mat is StandardMaterial3D:
+				var sm: StandardMaterial3D = (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+				if "glass_-_red" in sm.resource_name.to_lower():
+					sm.emission_enabled = true
+					sm.emission = Color(1.0, 0.12, 0.08, 1.0)
+					sm.emission_energy_multiplier = 0.45
+					_taillight_mats.append(sm)
+				body_mi.set_surface_override_material(s, sm)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -106,27 +122,25 @@ func _physics_process(delta: float) -> void:
 	var forward_speed: float = linear_velocity.dot(forward_dir)
 	var speed_ratio: float = clampf(absf(forward_speed) / maxf(config.max_speed_kmh / 3.6, 1.0), 0.0, 1.0)
 	var steer_limit_rad: float = deg_to_rad(config.max_steer_deg) * lerpf(1.0, config.high_speed_steer_factor, speed_ratio)
-	# Faster centering when player releases steering arrow.
 	var steer_rate: float = config.steer_response * (1.35 if absf(steer_input) < 0.05 else 1.0)
 	_steer_angle = lerpf(_steer_angle, steer_input * steer_limit_rad, minf(steer_rate * delta, 1.0))
 
 	var compressions: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 	var rest_hit_dist: float = config.suspension_rest_dist + config.wheel_radius
 	var wheel_mass_share: float = mass * 0.25
-	var model_scale: float = maxf(absf(car_model.scale.y), 0.001)
 
 	for i: int in range(4):
 		var ray: RayCast3D = _rays[i]
 		var is_front: bool = i < 2
 		ray.force_raycast_update()
 
-		var comp_offset_m: float = -0.06
+		var visual_local_y: float = -config.suspension_rest_dist - 0.08
 		if ray.is_colliding():
 			var hit_point: Vector3 = ray.get_collision_point()
 			var hit_dist: float = ray.global_position.distance_to(hit_point)
-			var compression: float = clampf(rest_hit_dist - hit_dist, 0.0, 0.50)
+			var compression: float = clampf(rest_hit_dist - hit_dist, 0.0, 0.42)
 			compressions[i] = compression
-			comp_offset_m = compression
+			visual_local_y = -(hit_dist - config.wheel_radius)
 
 			var comp_vel: float = (compression - _prev_compressions[i]) / maxf(delta, 0.001)
 			var spring_f: float = maxf(compression * config.spring_strength + comp_vel * config.spring_damper, 0.0)
@@ -156,11 +170,16 @@ func _physics_process(delta: float) -> void:
 			apply_force(wheel_forward * long_force_mag, force_offset)
 
 		_prev_compressions[i] = compressions[i]
-		if i < _model_wheels.size() and _model_wheels[i] != null:
-			var mw: Node3D = _model_wheels[i]
-			mw.position.y = _model_wheel_rest_y[i] + (comp_offset_m / model_scale)
-			mw.rotation.y = _steer_angle if is_front else 0.0
-			mw.rotation.x = _wheel_spin
+		if i < _model_wheels.size():
+			var pivot: Node3D = _model_wheels[i]
+			pivot.position = Vector3(ray.position.x, ray.position.y + visual_local_y, ray.position.z)
+			pivot.rotation.y = _steer_angle if is_front else 0.0
+			var wheel_mesh_node: Node3D = pivot.get_child(0) as Node3D
+			if wheel_mesh_node != null:
+				wheel_mesh_node.rotation.x = _wheel_spin if (i == 1 or i == 3) else -_wheel_spin
+
+	if _steer_wheel != null:
+		_steer_wheel.rotation.z = -_steer_angle * 2.2
 
 	_apply_anti_roll(compressions, 0, 1)
 	_apply_anti_roll(compressions, 2, 3)
@@ -171,9 +190,10 @@ func _physics_process(delta: float) -> void:
 
 	_wheel_spin += (forward_speed / maxf(config.wheel_radius, 0.1)) * delta
 
-	if _brake_mat != null:
-		var braking: bool = _is_driven and (throttle_input < -0.1 or handbrake_active)
-		_brake_mat.emission_energy_multiplier = 4.5 if braking else 0.9
+	var braking: bool = _is_driven and (throttle_input < -0.1 or handbrake_active)
+	var glow: float = 3.8 if braking else 0.45
+	for tm: StandardMaterial3D in _taillight_mats:
+		tm.emission_energy_multiplier = glow
 
 	if _is_driven:
 		EventBus.vehicle_telemetry_updated.emit(absf(forward_speed) * 3.6, forward_speed < -0.5, handbrake_active)

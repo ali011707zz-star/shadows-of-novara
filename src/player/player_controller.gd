@@ -1,19 +1,20 @@
 class_name PlayerController
 extends CharacterBody3D
-## Third-person character controller driving a rigged CC0 Quaternius humanoid
-## with camera-relative movement, coyote time, jump buffering, and vehicle transitions.
+## Third-person character controller driving a realistic Microsoft Rocketbox avatar (MIT)
+## with in-place MoCap animations, camera-relative movement, coyote time, and vehicle transitions.
 
-@export var walk_speed: float = 5.0
-@export var sprint_speed: float = 8.6
+@export var walk_speed: float = 4.6
+@export var sprint_speed: float = 8.4
 @export var acceleration: float = 20.0
 @export var air_acceleration: float = 8.0
 @export var deceleration: float = 22.0
-@export var turn_speed: float = 14.0
+@export var turn_speed: float = 13.0
 @export var jump_velocity: float = 7.2
 @export var coyote_duration: float = 0.14
 @export var jump_buffer_duration: float = 0.14
 
 @onready var visual_root: Node3D = $VisualRoot
+@onready var char_model: Node3D = $VisualRoot/CharacterModel
 @onready var collision_shape: CollisionShape3D = $CollisionShape3D
 @onready var camera_pivot: ThirdPersonCamera = $CameraPivot
 @onready var interaction_sensor: InteractionSensor = $InteractionSensor
@@ -30,7 +31,6 @@ var _in_vehicle: bool = false
 func _ready() -> void:
 	_gravity = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
 	GameManager.active_player = self
-	_apply_character_palette()
 	_setup_character_animations()
 	EventBus.player_entered_vehicle.connect(_on_entered_vehicle)
 	EventBus.player_exited_vehicle.connect(_on_exited_vehicle)
@@ -64,7 +64,6 @@ func _physics_process(delta: float) -> void:
 		velocity.y = jump_velocity
 		_jump_buffer_timer = 0.0
 		_coyote_timer = 0.0
-		_play_animation("Jump", 0.1, 1.15)
 
 	var input_vec: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var cam_basis: Basis = camera_pivot.get_flat_yaw_basis()
@@ -94,14 +93,20 @@ func set_sprint_override(enabled: bool) -> void:
 	_sprint_override = enabled
 
 
+## Returns true if sprinting is currently active.
+func is_sprinting() -> bool:
+	return _sprint_override or Input.is_action_pressed("sprint")
+
+
 ## Teleports the player cleanly to a world spawn transform.
 func reset_to_transform(spawn_transform: Transform3D) -> void:
 	global_transform = spawn_transform
 	velocity = Vector3.ZERO
 	_coyote_timer = 0.0
 	_jump_buffer_timer = 0.0
+	visual_root.rotation.x = 0.0
 	camera_pivot.set_yaw(spawn_transform.basis.get_euler().y)
-	_play_animation("Idle", 0.1, 1.0)
+	_play_animation("idle", 0.1, 1.0)
 
 
 ## Returns true when the player is currently seated in a vehicle.
@@ -109,44 +114,14 @@ func is_in_vehicle() -> bool:
 	return _in_vehicle
 
 
-## Returns the active animation clip name (useful for automated tests).
+## Returns the active animation clip name.
 func get_current_animation() -> String:
 	return _current_anim
 
 
-func _apply_character_palette() -> void:
-	var meshes: Array[Node] = visual_root.find_children("*", "MeshInstance3D", true, false)
-	if meshes.is_empty():
-		return
-	var mi: MeshInstance3D = meshes[0] as MeshInstance3D
-	if mi.mesh == null:
-		return
-	var overrides: Dictionary = {
-		"Skin": Color(0.84, 0.64, 0.48, 1.0),
-		"Shirt": Color(0.14, 0.40, 0.49, 1.0),
-		"Pants": Color(0.17, 0.20, 0.25, 1.0),
-		"Belt": Color(0.28, 0.20, 0.14, 1.0),
-		"Hair": Color(0.22, 0.15, 0.10, 1.0),
-	}
-	for s: int in range(mi.mesh.get_surface_count()):
-		var mat: Material = mi.mesh.surface_get_material(s)
-		if mat is StandardMaterial3D:
-			var sm: StandardMaterial3D = (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-			if overrides.has(sm.resource_name):
-				sm.albedo_color = overrides[sm.resource_name]
-				sm.roughness = 0.78
-			mi.set_surface_override_material(s, sm)
-
-
 func _setup_character_animations() -> void:
-	var found: Array[Node] = visual_root.find_children("*", "AnimationPlayer", true, false)
-	if found.is_empty():
-		return
-	_anim_player = found[0] as AnimationPlayer
-	for loop_clip: String in ["Idle", "Walk", "Run"]:
-		if _anim_player.has_animation(loop_clip):
-			_anim_player.get_animation(loop_clip).loop_mode = Animation.LOOP_LINEAR
-	_play_animation("Idle", 0.0, 1.0)
+	_anim_player = RocketboxAnimator.setup_avatar(char_model)
+	_play_animation("idle", 0.0, 1.0)
 
 
 func _update_visuals_and_animation(horizontal_velocity: Vector3, delta: float) -> void:
@@ -155,14 +130,22 @@ func _update_visuals_and_animation(horizontal_velocity: Vector3, delta: float) -
 		var target_yaw: float = atan2(-horizontal_velocity.x, -horizontal_velocity.z)
 		visual_root.rotation.y = lerp_angle(visual_root.rotation.y, target_yaw, minf(turn_speed * delta, 1.0))
 
+	# Subtle dynamic lean while sprinting or airborne.
+	var target_lean: float = 0.0
 	if not is_on_floor():
-		_play_animation("Jump", 0.12, 1.0)
-	elif speed > 6.2:
-		_play_animation("Run", 0.16, clampf(speed / 7.5, 0.9, 1.35))
+		target_lean = -0.10 if velocity.y > 0.0 else 0.06
+	elif speed > 5.8:
+		target_lean = -0.11
+	visual_root.rotation.x = lerpf(visual_root.rotation.x, target_lean, minf(8.0 * delta, 1.0))
+
+	if not is_on_floor():
+		_play_animation("stroll", 0.12, 0.45)
+	elif speed > 5.8:
+		_play_animation("stroll", 0.16, clampf(speed / 4.8, 1.25, 1.85))
 	elif speed > 0.35:
-		_play_animation("Walk", 0.16, clampf(speed / 4.2, 0.8, 1.35))
+		_play_animation("walk", 0.18, clampf(speed / 2.6, 0.9, 1.55))
 	else:
-		_play_animation("Idle", 0.2, 1.0)
+		_play_animation("idle", 0.22, 1.0)
 
 
 func _play_animation(anim_name: String, blend: float, speed_scale: float) -> void:
@@ -187,7 +170,7 @@ func _on_entered_vehicle(_vehicle: Node3D) -> void:
 
 
 func _on_exited_vehicle(vehicle: Node3D) -> void:
-	var exit_pos: Vector3 = vehicle.global_position + vehicle.global_transform.basis.x * -2.3 + Vector3.UP * 0.2
+	var exit_pos: Vector3 = vehicle.global_position + vehicle.global_transform.basis.x * -2.4 + Vector3.UP * 0.2
 	if vehicle.has_method("get_exit_world_position"):
 		exit_pos = vehicle.call("get_exit_world_position")
 	global_position = exit_pos
@@ -198,4 +181,4 @@ func _on_exited_vehicle(vehicle: Node3D) -> void:
 	interaction_sensor.set_sensor_enabled(true)
 	camera_pivot.set_yaw(vehicle.global_transform.basis.get_euler().y)
 	camera_pivot.set_active(true)
-	_play_animation("Idle", 0.05, 1.0)
+	_play_animation("idle", 0.05, 1.0)

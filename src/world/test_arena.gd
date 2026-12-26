@@ -9,6 +9,7 @@ const TILE_SIZE: float = 12.0
 const ROAD_Y_OFFSET: float = -0.28
 const CITY_PATH: String = "res://src/assets/cc0/kenney_city_kit/"
 const CAR_PATH: String = "res://src/assets/cc0/kenney_car_kit/"
+const PBR_PATH: String = "res://src/assets/cc0/polyhaven_pbr/"
 
 @onready var player: PlayerController = $Player
 @onready var vehicle: RaycastVehicle = $SalimSedan
@@ -21,6 +22,7 @@ var _vehicle_spawn: Transform3D
 func _ready() -> void:
 	_player_spawn = player.global_transform
 	_vehicle_spawn = vehicle.global_transform
+	_apply_polyhaven_pbr()
 	_build_city_district()
 	_build_grounded_ramps()
 	EventBus.reset_requested.connect(_on_reset_requested)
@@ -31,6 +33,72 @@ func _on_reset_requested() -> void:
 		vehicle.exit_vehicle()
 	player.reset_to_transform(_player_spawn)
 	vehicle.reset_to_transform(_vehicle_spawn)
+
+
+func _apply_polyhaven_pbr() -> void:
+	var asphalt_mat: StandardMaterial3D = _make_pbr_material(
+		"asphalt_02", Vector3(0.18, 0.18, 0.18), Color(0.92, 0.92, 0.92, 1.0), 0.94
+	)
+	var ground_mi: MeshInstance3D = get_node_or_null("Ground/MeshInstance3D") as MeshInstance3D
+	if ground_mi != null:
+		ground_mi.material_override = asphalt_mat
+
+	var wall_mat: StandardMaterial3D = _make_pbr_material(
+		"beige_wall_001", Vector3(0.24, 0.24, 0.24), Color(1.0, 0.96, 0.9, 1.0), 0.88
+	)
+	for wall_name: String in ["WallNorth", "WallSouth", "WallWest", "WallEast"]:
+		var wall_mi: MeshInstance3D = get_node_or_null(wall_name + "/MeshInstance3D") as MeshInstance3D
+		if wall_mi != null:
+			wall_mi.material_override = wall_mat
+
+	# Hexagonal concrete paving plazas framing the open east stunt & driving zones.
+	var paving_mat: StandardMaterial3D = _make_pbr_material(
+		"hexagonal_concrete_paving", Vector3(0.32, 0.32, 0.32), Color(1.0, 0.98, 0.94, 1.0), 0.86
+	)
+	_spawn_courtyard_pad(Vector3(36.0, -0.005, 18.0), Vector2(22.0, 22.0), paving_mat)
+	_spawn_courtyard_pad(Vector3(36.0, -0.005, -20.0), Vector2(22.0, 22.0), paving_mat)
+
+
+func _make_pbr_material(
+	folder_name: String,
+	uv_scale: Vector3,
+	tint: Color,
+	roughness_val: float,
+	double_sided: bool = false
+) -> StandardMaterial3D:
+	var base: String = PBR_PATH + folder_name + "/" + folder_name
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.albedo_color = tint
+	mat.albedo_texture = load(base + "_color_1k.jpg") as Texture2D
+	var normal_tex: Texture2D = load(base + "_normal_gl_1k.jpg") as Texture2D
+	if normal_tex != null:
+		mat.normal_enabled = true
+		mat.normal_texture = normal_tex
+		mat.normal_scale = 1.0
+	var rough_tex: Texture2D = load(base + "_roughness_1k.jpg") as Texture2D
+	if rough_tex != null:
+		mat.roughness = roughness_val
+		mat.roughness_texture = rough_tex
+		mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	else:
+		mat.roughness = roughness_val
+	mat.uv1_triplanar = true
+	mat.uv1_world_triplanar = true
+	mat.uv1_scale = uv_scale
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	if double_sided:
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return mat
+
+
+func _spawn_courtyard_pad(center: Vector3, size_xz: Vector2, mat: StandardMaterial3D) -> void:
+	var pad: MeshInstance3D = MeshInstance3D.new()
+	var box: BoxMesh = BoxMesh.new()
+	box.size = Vector3(size_xz.x, 0.02, size_xz.y)
+	box.material = mat
+	pad.mesh = box
+	pad.position = center
+	city_root.add_child(pad)
 
 
 func _build_city_district() -> void:
@@ -163,11 +231,16 @@ func _spawn_small_prop(file_name: String, pos: Vector3, prop_scale: float) -> vo
 
 
 func _build_grounded_ramps() -> void:
-	_spawn_wedge_ramp(Vector3(36.0, 0.0, 18.0), 0.0, 7.0, 2.3, 12.0)
-	_spawn_wedge_ramp(Vector3(36.0, 0.0, -20.0), 180.0, 7.0, 2.3, 12.0)
+	var ramp_mat: StandardMaterial3D = _make_pbr_material(
+		"concrete_floor_worn_001", Vector3(0.28, 0.28, 0.28), Color(0.95, 0.93, 0.9, 1.0), 0.88, true
+	)
+	_spawn_wedge_ramp(Vector3(36.0, 0.0, 18.0), 0.0, 7.0, 2.3, 12.0, ramp_mat)
+	_spawn_wedge_ramp(Vector3(36.0, 0.0, -20.0), 180.0, 7.0, 2.3, 12.0, ramp_mat)
 
 
-func _spawn_wedge_ramp(pos: Vector3, yaw_deg: float, width: float, height: float, length: float) -> void:
+func _spawn_wedge_ramp(
+	pos: Vector3, yaw_deg: float, width: float, height: float, length: float, mat: StandardMaterial3D
+) -> void:
 	var hw: float = width * 0.5
 	var hl: float = length * 0.5
 	var pts: PackedVector3Array = PackedVector3Array([
@@ -193,10 +266,6 @@ func _spawn_wedge_ramp(pos: Vector3, yaw_deg: float, width: float, height: float
 
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.albedo_color = Color(0.55, 0.5, 0.44, 1.0)
-	mat.roughness = 0.85
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	st.set_material(mat)
 	_add_quad(st, pts[0], pts[4], pts[5], pts[1])
 	_add_quad(st, pts[2], pts[3], pts[5], pts[4])
