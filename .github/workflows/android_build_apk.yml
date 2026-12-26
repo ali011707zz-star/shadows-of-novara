@@ -24,13 +24,16 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android platform and build-tools
+      - name: Configure preinstalled Android SDK
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platform-tools" "build-tools;35.0.0" "platforms;android-35"
+          SDK_PATH="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=${SDK_PATH}" >> "$GITHUB_ENV"
+          SDKMANAGER="$(find "${SDK_PATH}/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
+          echo "Using sdkmanager: ${SDKMANAGER}"
+          echo "$(dirname "${SDKMANAGER}")" >> "$GITHUB_PATH"
+          echo "${SDK_PATH}/platform-tools" >> "$GITHUB_PATH"
+          yes | "${SDKMANAGER}" --sdk_root="${SDK_PATH}" --licenses >/dev/null || true
+          "${SDKMANAGER}" --sdk_root="${SDK_PATH}" "platform-tools" "build-tools;35.0.0" "platforms;android-35"
 
       - name: Cache Godot binary and export templates
         id: cache-godot
