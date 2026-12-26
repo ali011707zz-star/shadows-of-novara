@@ -1,7 +1,8 @@
 class_name UalRetargeter
 extends RefCounted
-## Retargets Quaternius Universal Animation Library (CC0) clips onto a Microsoft Rocketbox Skeleton3D
-## using global rest-pose delta rotations with A-pose -> T-pose limb alignment.
+## Pure in-memory retargeter from Quaternius Universal Animation Library (CC0) to Microsoft Rocketbox Skeleton3D.
+## Samples Animation track keyframes directly via rotation_track_interpolate / position_track_interpolate
+## WITHOUT calling add_child() or relying on AnimationPlayer.seek() — 100% safe during Android startup!
 
 const UAL_PATH: String = "res://src/assets/cc0/quaternius_ual/ual1.glb"
 
@@ -43,7 +44,7 @@ const CLIP_SPECS: Array = [
 ]
 
 
-## Bakes retargeted UAL1 clips directly into `target_lib` for the given Rocketbox avatar root.
+## Bakes retargeted UAL1 clips directly into `target_lib` for the given Rocketbox Skeleton3D.
 static func add_retargeted_clips(
 	avatar_root: Node3D,
 	rb_bip: Node3D,
@@ -61,35 +62,48 @@ static func add_retargeted_clips(
 		ual_root.free()
 		return
 
-	# Add briefly inside tree so Skeleton3D & AnimationPlayer evaluate tracks cleanly.
-	var tree_host: Node = avatar_root.get_tree().root if avatar_root.is_inside_tree() else avatar_root
-	tree_host.add_child(ual_root)
 	var ual_sk: Skeleton3D = ual_sks[0] as Skeleton3D
 	var ual_ap: AnimationPlayer = ual_aps[0] as AnimationPlayer
-	ual_sk.reset_bone_poses()
+	var ual_root_xform: Transform3D = _compute_relative_transform(ual_sk, ual_root)
 
 	var bip_inv: Transform3D = rb_bip.transform.affine_inverse()
 	var bip_rot: Quaternion = rb_bip.transform.basis.orthonormalized().get_rotation_quaternion()
 	var bip_rot_inv: Quaternion = bip_rot.inverse()
 
-	# Precompute rest global orientations in avatar space (+Z forward, +Y up).
+	# Precompute UAL1 skeleton rest hierarchy strictly from Skeleton3D data (no SceneTree needed!).
+	var ual_count: int = ual_sk.get_bone_count()
+	var ual_parents: PackedInt32Array = PackedInt32Array()
+	ual_parents.resize(ual_count)
+	var ual_rest_pos: Array[Vector3] = []
+	var ual_rest_rot: Array[Quaternion] = []
+	ual_rest_pos.resize(ual_count)
+	ual_rest_rot.resize(ual_count)
+	for bi: int in range(ual_count):
+		ual_parents[bi] = ual_sk.get_bone_parent(bi)
+		var r: Transform3D = ual_sk.get_bone_rest(bi)
+		ual_rest_pos[bi] = r.origin
+		ual_rest_rot[bi] = r.basis.orthonormalized().get_rotation_quaternion()
+
 	var rb_rest_g: Dictionary = {}
 	var rb_rest_parent_g: Dictionary = {}
-	var ual_rest_g_inv: Dictionary = {}
-	var tpose_align: Dictionary = {}
-	var rb_idx_map: Dictionary = {}
-	var ual_idx_map: Dictionary = {}
-
 	for bi: int in range(rb_sk.get_bone_count()):
 		var bname: String = rb_sk.get_bone_name(bi)
-		var g_basis: Basis = (rb_bip.transform.basis * rb_sk.get_bone_global_rest(bi).basis).orthonormalized()
-		rb_rest_g[bname] = g_basis.get_rotation_quaternion()
+		var gb: Basis = (rb_bip.transform.basis * rb_sk.get_bone_global_rest(bi).basis).orthonormalized()
+		rb_rest_g[bname] = gb.get_rotation_quaternion()
 		var pi: int = rb_sk.get_bone_parent(bi)
 		if pi >= 0:
-			var pg: Basis = (rb_bip.transform.basis * rb_sk.get_bone_global_rest(pi).basis).orthonormalized()
-			rb_rest_parent_g[bname] = pg.get_rotation_quaternion()
+			var pb: Basis = (rb_bip.transform.basis * rb_sk.get_bone_global_rest(pi).basis).orthonormalized()
+			rb_rest_parent_g[bname] = pb.get_rotation_quaternion()
 		else:
 			rb_rest_parent_g[bname] = bip_rot
+
+	var rb_idx_map: Dictionary = {}
+	var ual_idx_map: Dictionary = {}
+	var ual_rest_g_inv: Dictionary = {}
+	var tpose_align: Dictionary = {}
+	var ual_rest_cache: Dictionary = {}
+	for bi: int in range(ual_count):
+		_eval_bone_global(bi, -1.0, null, {}, {}, ual_parents, ual_rest_pos, ual_rest_rot, ual_root_xform, ual_rest_cache)
 
 	for entry: Array in BONE_MAP:
 		var rname: String = String(entry[0])
@@ -100,56 +114,57 @@ static func add_retargeted_clips(
 			continue
 		rb_idx_map[rname] = ri
 		ual_idx_map[rname] = ui
-		var ug: Quaternion = ual_sk.get_bone_global_rest(ui).basis.orthonormalized().get_rotation_quaternion()
+		var ug: Quaternion = (ual_rest_cache[ui] as Transform3D).basis.orthonormalized().get_rotation_quaternion()
 		ual_rest_g_inv[rname] = ug.inverse()
 
+		var align_q: Quaternion = Quaternion.IDENTITY
 		var rc: String = String(entry[2])
 		var uc: String = String(entry[3])
-		var align_q: Quaternion = Quaternion.IDENTITY
 		if not rc.is_empty() and not uc.is_empty():
 			var rci: int = rb_sk.find_bone(rc)
 			var uci: int = ual_sk.find_bone(uc)
 			if rci != -1 and uci != -1:
 				var rv: Vector3 = (rb_bip.transform * rb_sk.get_bone_global_rest(rci).origin) - (rb_bip.transform * rb_sk.get_bone_global_rest(ri).origin)
-				var uv: Vector3 = ual_sk.get_bone_global_rest(uci).origin - ual_sk.get_bone_global_rest(ui).origin
+				var uv: Vector3 = (ual_rest_cache[uci] as Transform3D).origin - (ual_rest_cache[ui] as Transform3D).origin
 				if rv.length_squared() > 0.0001 and uv.length_squared() > 0.0001:
 					align_q = _shortest_arc(rv.normalized(), uv.normalized())
 		tpose_align[rname] = align_q
 
 	var rb_pelvis_rest_y: float = (rb_bip.transform * rb_sk.get_bone_global_rest(rb_sk.find_bone("Bip01 Pelvis")).origin).y
-	var ual_hips_rest_y: float = ual_sk.get_bone_global_rest(ual_sk.find_bone("DEF-hips")).origin.y
+	var ual_hips_idx: int = ual_sk.find_bone("DEF-hips")
+	var ual_hips_rest_y: float = (ual_rest_cache[ual_hips_idx] as Transform3D).origin.y
 	var hip_scale: float = rb_pelvis_rest_y / maxf(ual_hips_rest_y, 0.2)
 
 	for spec: Array in CLIP_SPECS:
 		var out_name: String = String(spec[0])
 		var src_name: String = String(spec[1])
-		var loop_mode: Animation.LoopMode = int(spec[2]) as Animation.LoopMode
-		var fps: float = float(spec[3])
 		if not ual_ap.has_animation(src_name):
 			continue
-		var src_len: float = ual_ap.get_animation(src_name).length
-		if src_len <= 0.01:
+		var src_anim: Animation = ual_ap.get_animation(src_name)
+		if src_anim == null or src_anim.length <= 0.01:
 			continue
-
-		var dst: Animation = _bake_clip(
-			ual_ap, ual_sk, src_name, src_len, loop_mode, fps,
+		var dst: Animation = _bake_clip_pure(
+			src_anim, src_name, int(spec[2]) as Animation.LoopMode, float(spec[3]),
+			ual_sk, ual_parents, ual_rest_pos, ual_rest_rot, ual_root_xform,
 			rb_sk, bip_inv, bip_rot, bip_rot_inv,
 			rb_rest_g, rb_rest_parent_g, ual_rest_g_inv, tpose_align,
 			rb_idx_map, ual_idx_map, hip_scale, rb_pelvis_rest_y
 		)
 		target_lib.add_animation(out_name, dst)
 
-	ual_root.get_parent().remove_child(ual_root)
 	ual_root.free()
 
 
-static func _bake_clip(
-	ual_ap: AnimationPlayer,
-	ual_sk: Skeleton3D,
+static func _bake_clip_pure(
+	src_anim: Animation,
 	src_name: String,
-	src_len: float,
 	loop_mode: Animation.LoopMode,
 	fps: float,
+	ual_sk: Skeleton3D,
+	ual_parents: PackedInt32Array,
+	ual_rest_pos: Array[Vector3],
+	ual_rest_rot: Array[Quaternion],
+	ual_root_xform: Transform3D,
 	rb_sk: Skeleton3D,
 	bip_inv: Transform3D,
 	bip_rot: Quaternion,
@@ -163,33 +178,48 @@ static func _bake_clip(
 	hip_scale: float,
 	rb_pelvis_rest_y: float
 ) -> Animation:
+	# Map bone index -> Animation track index (purely by bone subname).
+	var pos_tracks: Dictionary = {}
+	var rot_tracks: Dictionary = {}
+	for ti: int in range(src_anim.get_track_count()):
+		var tt: int = src_anim.track_get_type(ti)
+		if tt != Animation.TYPE_POSITION_3D and tt != Animation.TYPE_ROTATION_3D:
+			continue
+		var np: NodePath = src_anim.track_get_path(ti)
+		if np.get_subname_count() == 0:
+			continue
+		var bi: int = ual_sk.find_bone(np.get_subname(0))
+		if bi == -1:
+			continue
+		if tt == Animation.TYPE_POSITION_3D:
+			pos_tracks[bi] = ti
+		else:
+			rot_tracks[bi] = ti
+
 	var dst: Animation = Animation.new()
-	dst.length = src_len
+	dst.length = src_anim.length
 	dst.loop_mode = loop_mode
 
 	var pelvis_pos_ti: int = dst.add_track(Animation.TYPE_POSITION_3D)
 	dst.track_set_path(pelvis_pos_ti, NodePath("Bip01/Skeleton3D:Bip01 Pelvis"))
-
-	var rot_tracks: Dictionary = {}
+	var out_rot_tracks: Dictionary = {}
 	for entry: Array in BONE_MAP:
 		var rname: String = String(entry[0])
 		if not rb_idx_map.has(rname):
 			continue
-		var ti: int = dst.add_track(Animation.TYPE_ROTATION_3D)
-		dst.track_set_path(ti, NodePath("Bip01/Skeleton3D:" + rname))
-		rot_tracks[rname] = ti
+		var oti: int = dst.add_track(Animation.TYPE_ROTATION_3D)
+		dst.track_set_path(oti, NodePath("Bip01/Skeleton3D:" + rname))
+		out_rot_tracks[rname] = oti
 
-	ual_ap.play(src_name)
-	var steps: int = maxi(int(ceil(src_len * fps)), 2)
-	var dt: float = src_len / float(steps)
+	var steps: int = maxi(int(ceil(src_anim.length * fps)), 2)
+	var dt: float = src_anim.length / float(steps)
+	var ual_hips_idx: int = int(ual_idx_map["Bip01 Pelvis"])
 
 	for step_i: int in range(steps + 1):
-		var t: float = minf(float(step_i) * dt, src_len)
-		ual_ap.seek(t, true)
-		var ual_hips_idx: int = int(ual_idx_map["Bip01 Pelvis"])
-		var hips_pos: Vector3 = ual_sk.get_bone_global_pose(ual_hips_idx).origin
-		# In-place X/Z locked so character capsule drives horizontal travel accurately.
-		var avatar_pelvis: Vector3 = Vector3(0.0, hips_pos.y * hip_scale, 0.0)
+		var t: float = minf(float(step_i) * dt, src_anim.length)
+		var g_cache: Dictionary = {}
+		var hips_g: Transform3D = _eval_bone_global(ual_hips_idx, t, src_anim, pos_tracks, rot_tracks, ual_parents, ual_rest_pos, ual_rest_rot, ual_root_xform, g_cache)
+		var avatar_pelvis: Vector3 = Vector3(0.0, hips_g.origin.y * hip_scale, 0.0)
 		if src_name == "Sprint" or src_name == "Jog_Fwd":
 			avatar_pelvis.y = clampf(avatar_pelvis.y, rb_pelvis_rest_y - 0.16, rb_pelvis_rest_y + 0.14)
 		dst.track_insert_key(pelvis_pos_ti, t, bip_inv * avatar_pelvis)
@@ -201,8 +231,9 @@ static func _bake_clip(
 				continue
 			var ui: int = int(ual_idx_map[rname])
 			var ri: int = int(rb_idx_map[rname])
-			var u_pose_g: Quaternion = ual_sk.get_bone_global_pose(ui).basis.orthonormalized().get_rotation_quaternion()
-			var delta_g: Quaternion = u_pose_g * (ual_rest_g_inv[rname] as Quaternion)
+			var u_g: Transform3D = _eval_bone_global(ui, t, src_anim, pos_tracks, rot_tracks, ual_parents, ual_rest_pos, ual_rest_rot, ual_root_xform, g_cache)
+			var u_rot_g: Quaternion = u_g.basis.orthonormalized().get_rotation_quaternion()
+			var delta_g: Quaternion = u_rot_g * (ual_rest_g_inv[rname] as Quaternion)
 			var align_q: Quaternion = tpose_align[rname] as Quaternion
 			var target_g: Quaternion = (delta_g * align_q * (rb_rest_g[rname] as Quaternion)).normalized()
 			solved_g[rname] = target_g
@@ -215,13 +246,49 @@ static func _bake_clip(
 					parent_g = solved_g[pname] as Quaternion
 				elif rb_rest_parent_g.has(rname):
 					parent_g = rb_rest_parent_g[rname] as Quaternion
-			var local_q: Quaternion = (parent_g.inverse() * target_g).normalized()
-			if rname == "Bip01 Pelvis":
-				local_q = (bip_rot_inv * target_g).normalized()
-			dst.track_insert_key(int(rot_tracks[rname]), t, local_q)
+			var local_q: Quaternion = (bip_rot_inv * target_g).normalized() if rname == "Bip01 Pelvis" else (parent_g.inverse() * target_g).normalized()
+			dst.track_insert_key(int(out_rot_tracks[rname]), t, local_q)
 
-	ual_ap.stop()
 	return dst
+
+
+static func _eval_bone_global(
+	bi: int,
+	t: float,
+	src_anim: Animation,
+	pos_tracks: Dictionary,
+	rot_tracks: Dictionary,
+	parents: PackedInt32Array,
+	rest_pos: Array[Vector3],
+	rest_rot: Array[Quaternion],
+	root_xform: Transform3D,
+	cache: Dictionary
+) -> Transform3D:
+	if cache.has(bi):
+		return cache[bi] as Transform3D
+	var lpos: Vector3 = rest_pos[bi]
+	var lrot: Quaternion = rest_rot[bi]
+	if src_anim != null and t >= 0.0:
+		if pos_tracks.has(bi):
+			lpos = src_anim.position_track_interpolate(int(pos_tracks[bi]), t)
+		if rot_tracks.has(bi):
+			lrot = src_anim.rotation_track_interpolate(int(rot_tracks[bi]), t).normalized()
+	var local_xf: Transform3D = Transform3D(Basis(lrot), lpos)
+	var pi: int = parents[bi]
+	var parent_xf: Transform3D = root_xform if pi < 0 else _eval_bone_global(pi, t, src_anim, pos_tracks, rot_tracks, parents, rest_pos, rest_rot, root_xform, cache)
+	var out_xf: Transform3D = parent_xf * local_xf
+	cache[bi] = out_xf
+	return out_xf
+
+
+static func _compute_relative_transform(node: Node3D, root_ancestor: Node3D) -> Transform3D:
+	var xf: Transform3D = Transform3D.IDENTITY
+	var cur: Node = node
+	while cur != null and cur != root_ancestor:
+		if cur is Node3D:
+			xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
 
 
 static func _shortest_arc(from_dir: Vector3, to_dir: Vector3) -> Quaternion:
@@ -233,5 +300,4 @@ static func _shortest_arc(from_dir: Vector3, to_dir: Vector3) -> Quaternion:
 		if ortho.length_squared() < 0.0001:
 			ortho = Vector3.RIGHT.cross(from_dir)
 		return Quaternion(ortho.normalized(), PI)
-	var axis: Vector3 = from_dir.cross(to_dir).normalized()
-	return Quaternion(axis, acos(d)).normalized()
+	return Quaternion(from_dir.cross(to_dir).normalized(), acos(d)).normalized()

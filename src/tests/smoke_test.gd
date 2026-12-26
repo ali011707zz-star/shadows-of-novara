@@ -84,7 +84,7 @@ func _run_all() -> void:
 	_assert_true(player.global_position.y > -0.15 and player.global_position.y < 0.8, "Player settled on ground (y=%.3f)" % player.global_position.y)
 	_assert_true(vehicle.global_position.y > -0.045 and vehicle.global_position.y < 0.25, "OVCS Sedan stance flush (no tire sink, y=%.3f)" % vehicle.global_position.y)
 
-	# 6. Rocketbox + UAL1 Retargeted Clips Check
+	# 6. Rocketbox + UAL1 Retargeted Clips Check (with STRICT T-Pose Regression Guard!)
 	var rb_ap: AnimationPlayer = player.get_node("VisualRoot").find_child("RocketboxAnimationPlayer", true, false) as AnimationPlayer
 	_assert_true(rb_ap != null, "RocketboxAnimationPlayer created")
 	if rb_ap != null:
@@ -93,6 +93,11 @@ func _run_all() -> void:
 			if not rb_ap.has_animation(clip):
 				missing_clips.append(clip)
 		_assert_true(missing_clips.is_empty(), "All native & retargeted UAL1 clips loaded (missing=%s)" % str(missing_clips))
+		for clip_chk: String in ["sprint", "jog", "jump_start", "car_enter"]:
+			var anim: Animation = rb_ap.get_animation(clip_chk)
+			var thigh_range: float = _bone_rot_range(anim, "Bip01 L Thigh")
+			var arm_range: float = _bone_rot_range(anim, "Bip01 L UpperArm")
+			_assert_true(thigh_range > 0.35 or arm_range > 0.35, "Clip '%s' has real motion — zero T-pose (arm=%.2f thigh=%.2f rad)" % [clip_chk, arm_range, thigh_range])
 
 	# 7. Real Walk -> Sprint -> Jump Test
 	var start_pos: Vector3 = player.global_position
@@ -112,7 +117,7 @@ func _run_all() -> void:
 	await _step_physics(40)
 	_assert_true(start_pos.distance_to(player.global_position) > 2.5, "Player moved & jumped cleanly (dist=%.2fm)" % start_pos.distance_to(player.global_position))
 
-	# 8. Smooth Multi-Stage Car Entry -> 5-Speed Driving -> Smooth Exit -> Reset
+	# 8. Smooth Multi-Stage Car Entry (outside door, zero roof clip!) -> 5-Speed Driving -> Smooth Exit -> Reset
 	player.global_position = vehicle.global_position + Vector3(-2.1, 0.1, 0.0)
 	await _step_physics(10)
 	var sensor: Area3D = player.get_node("InteractionSensor") as Area3D
@@ -121,7 +126,10 @@ func _run_all() -> void:
 	event_bus.emit_signal("interact_requested")
 	await _step_physics(6)
 	_assert_true(bool(player.call("is_transitioning_vehicle")), "Player started smooth walk-up & Sitting_Enter sequence")
-	await _step_physics(85)
+	await _step_physics(28)
+	var min_dist_to_car: float = Vector2(player.global_position.x - vehicle.global_position.x, player.global_position.z - vehicle.global_position.z).length()
+	_assert_true(min_dist_to_car >= 1.25, "Player stays outside closed car door during entry (dist=%.2fm)" % min_dist_to_car)
+	await _step_physics(65)
 	_assert_true(bool(vehicle.call("is_driven")), "Vehicle entered after Sitting_Enter transition")
 	_assert_true(not on_foot_hud.visible and driving_hud.visible, "HUD switched to DrivingHUD")
 
@@ -145,6 +153,27 @@ func _run_all() -> void:
 	_assert_true(vehicle.linear_velocity.length() < 1.2, "Reset halted vehicle cleanly")
 
 	_finish()
+
+
+func _bone_rot_range(anim: Animation, bone_name: String) -> float:
+	if anim == null:
+		return 0.0
+	var target_path: String = "Bip01/Skeleton3D:" + bone_name
+	for ti: int in range(anim.get_track_count()):
+		if anim.track_get_type(ti) != Animation.TYPE_ROTATION_3D:
+			continue
+		if String(anim.track_get_path(ti)) != target_path:
+			continue
+		var kc: int = anim.track_get_key_count(ti)
+		if kc < 2:
+			return 0.0
+		var q0: Quaternion = anim.track_get_key_value(ti, 0) as Quaternion
+		var max_angle: float = 0.0
+		for ki: int in range(1, kc):
+			var qk: Quaternion = anim.track_get_key_value(ti, ki) as Quaternion
+			max_angle = maxf(max_angle, q0.angle_to(qk))
+		return max_angle
+	return 0.0
 
 
 func _finish() -> void:

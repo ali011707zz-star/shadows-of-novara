@@ -276,7 +276,14 @@ func get_exit_world_position() -> Vector3:
 
 ## Returns driver door world stand position for smooth entry walk-up.
 func get_driver_door_position() -> Vector3:
-	return to_global(Vector3(-1.42, 0.0, 0.18))
+	return to_global(Vector3(-1.48, 0.0, 0.16))
+
+
+## Returns the closer door stand position (driver or passenger), strictly outside the body.
+func get_nearest_door_position(actor_pos: Vector3) -> Vector3:
+	var left_door: Vector3 = to_global(Vector3(-1.48, 0.0, 0.16))
+	var right_door: Vector3 = to_global(Vector3(1.48, 0.0, 0.16))
+	return left_door if actor_pos.distance_squared_to(left_door) <= actor_pos.distance_squared_to(right_door) else right_door
 
 
 func reset_to_transform(spawn_transform: Transform3D) -> void:
