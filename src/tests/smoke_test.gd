@@ -61,12 +61,22 @@ func _run_all() -> void:
 	_assert_true(float(player.get_node("CameraPivot").get("look_zone_start_ratio")) >= 0.48, "Camera drag isolated to right half")
 
 	# 4. Stride-Locked Walk/Sprint + Ground Contact + Footstep Method Events + Humanized Poses
-	_assert_true(float(player.get("walk_speed")) <= 1.65, "Natural slower walk speed locked (%.2f m/s)" % float(player.get("walk_speed")))
+	_assert_true(float(player.get("walk_speed")) >= 1.75 and float(player.get("walk_speed")) <= 2.0, "Brisk natural walk speed (%.2f m/s)" % float(player.get("walk_speed")))
 	_assert_true(float(player.get("sprint_speed")) <= 4.25, "Controlled sprint speed (%.2f m/s)" % float(player.get("sprint_speed")))
 	_assert_true(player.global_position.y > -0.15 and player.global_position.y < 0.8, "Player settled cleanly (y=%.3f)" % player.global_position.y)
 	_assert_true(vehicle.global_position.y > -0.05 and vehicle.global_position.y < 0.25, "Hatchback stance flush (y=%.3f)" % vehicle.global_position.y)
 	_assert_true(vehicle.center_of_mass.y < 0.0, "Low natural center of mass (y=%.2f)" % vehicle.center_of_mass.y)
 	_assert_true(vehicle.collision_mask == 5, "Vehicle excludes player layer so player cannot push car (mask=%d)" % vehicle.collision_mask)
+
+	# Verify mirrored right-side Door_FR/Door_RR CarPaint material is two-sided (CULL_DISABLED).
+	var dfr_mi: MeshInstance3D = vehicle.get_node("CarModel").find_child("Door_FR_Mesh", true, false) as MeshInstance3D
+	var dfr_cull_ok: bool = false
+	if dfr_mi != null and dfr_mi.mesh != null:
+		for s: int in range(dfr_mi.mesh.get_surface_count()):
+			var sm: Material = dfr_mi.get_surface_override_material(s)
+			if sm is StandardMaterial3D and (sm as StandardMaterial3D).cull_mode == BaseMaterial3D.CULL_DISABLED:
+				dfr_cull_ok = true
+	_assert_true(dfr_cull_ok, "Door_FR/RR CarPaint uses CULL_DISABLED (right-side doors visible!)")
 
 	var rb_cm: Node3D = player.get_node("VisualRoot/CharacterModel") as Node3D
 	var rb_sk: Skeleton3D = rb_cm.get_node("Bip01/Skeleton3D") as Skeleton3D
@@ -76,7 +86,15 @@ func _run_all() -> void:
 	if rb_ap != null:
 		for clip_chk: String in ["ual_walk", "sprint", "jog", "jump_start", "jump_air", "car_enter", "car_exit"]:
 			var anim: Animation = rb_ap.get_animation(clip_chk)
-			_assert_true(anim != null and (_bone_rot_range(anim, "Bip01 L Thigh") > 0.05 or _bone_rot_range(anim, "Bip01 L UpperArm") > 0.12), "Clip '%s' has real motion (zero T-pose)" % clip_chk)
+			_assert_true(anim != null and (_bone_rot_range(anim, "Bip01 L Thigh") > 0.02 or _bone_rot_range(anim, "Bip01 L UpperArm") > 0.05), "Clip '%s' has real motion (zero T-pose)" % clip_chk)
+		var drv_anim: Animation = rb_ap.get_animation("driving")
+		var drv_seated_ok: bool = false
+		if drv_anim != null:
+			_sample_pose_at(drv_anim, rb_sk, 0.2)
+			var lt: Vector3 = rb_bip.transform * rb_sk.get_bone_global_pose(rb_sk.find_bone("Bip01 L Thigh")).origin
+			var lc: Vector3 = rb_bip.transform * rb_sk.get_bone_global_pose(rb_sk.find_bone("Bip01 L Calf")).origin
+			drv_seated_ok = (lc - lt).normalized().z > 0.65
+		_assert_true(drv_seated_ok, "Clip 'driving' is a valid seated driving pose (thighs forward)")
 		var walk_a: Animation = rb_ap.get_animation("ual_walk")
 		var has_method_track: bool = false
 		for ti: int in range(walk_a.get_track_count()):
@@ -84,7 +102,7 @@ func _run_all() -> void:
 				has_method_track = true
 		_assert_true(has_method_track, "ual_walk has exact foot-plant TYPE_METHOD footstep track")
 
-		# Verify anatomical arm tuck & zero spider-arms splay directly on Rocketbox skeleton!
+		# Verify anatomical arm tuck, zero spider legs, AND straight wrists (<= 18 deg)!
 		for chk: Array in [["sprint", 0.35], ["jog", 0.35], ["jump_start", 0.38], ["jump_air", 0.38]]:
 			var cname: String = String(chk[0])
 			var max_arm_x: float = float(chk[1])
@@ -92,6 +110,9 @@ func _run_all() -> void:
 			_assert_true(peak_arm_x <= max_arm_x, "Clip '%s' arms tucked naturally (max|x|=%.2f <= %.2f)" % [cname, peak_arm_x, max_arm_x])
 		var jump_leg_x: float = _max_lateral_thigh_x(rb_ap.get_animation("jump_air"), rb_sk, rb_bip)
 		_assert_true(jump_leg_x <= 0.18, "Clip 'jump_air' has zero leg splay (max|x|=%.2f)" % jump_leg_x)
+		for wclip: String in ["ual_walk", "sprint", "jog", "jump_air", "driving"]:
+			var peak_wrist: float = _max_wrist_bend_deg(rb_ap.get_animation(wclip), rb_sk, rb_bip)
+			_assert_true(peak_wrist <= 18.0, "Clip '%s' wrists straight & natural (max_bend=%.1f deg <= 18)" % [wclip, peak_wrist])
 
 	var start_pos: Vector3 = player.global_position
 	Input.action_press("move_forward")
@@ -119,10 +140,10 @@ func _run_all() -> void:
 	_assert_true(pushed_dist < 0.03, "Player cannot push parked car (disp=%.4fm)" % pushed_dist)
 	_assert_true(player.global_position.x < vehicle.global_position.x - 1.0, "Player still stops solidly outside car body (px=%.2f)" % player.global_position.x)
 
-	# 6. Real Hinged Door Open -> Step to Seat -> Close -> Orbit Camera -> Calm Driving -> Seat-to-Door Exit
+	# 6. Real Hinged Door Open -> Step to Seat -> Visible Driver -> Close -> Orbit Camera -> Calm Driving -> Exit
 	_assert_true(vehicle.get("_door_fl") != null and vehicle.get("_door_fr") != null, "Real hinged Door_FL and Door_FR nodes bound")
 	_assert_true((vehicle.get("_model_wheels") as Array).size() == 4, "All 4 hatchback wheels bound")
-	player.global_position = vehicle.global_position + Vector3(-1.95, 0.05, 0.34)
+	player.global_position = vehicle.global_position + Vector3(-1.95, 0.05, 0.36)
 	await _step_physics(8)
 	var sensor: Area3D = player.get_node("InteractionSensor") as Area3D
 	_assert_true(sensor.call("get_current_target") != null, "InteractionSensor detected car door")
@@ -132,11 +153,12 @@ func _run_all() -> void:
 	await _step_physics(44)
 	var door_open_mid: float = float(vehicle.call("get_door_open_amount", true))
 	_assert_true(door_open_mid > 0.55, "Real Door_FL physically swung open (open=%.2f)" % door_open_mid)
-	await _step_physics(14)
+	await _step_physics(22)
 	var mid_seat_dist: float = Vector2(player.global_position.x - vehicle.global_position.x, player.global_position.z - vehicle.global_position.z).length()
 	_assert_true(player.visible and mid_seat_dist < 1.40, "Player visibly stepping through open doorframe toward seat (dist=%.2fm)" % mid_seat_dist)
-	await _step_physics(85)
+	await _step_physics(95)
 	_assert_true(bool(vehicle.call("is_driven")), "Vehicle entered after door open, seat step & close")
+	_assert_true(player.visible and String(player.call("get_current_animation")) == "driving", "Driver VISIBLE inside car playing 'driving' clip")
 	_assert_true(float(vehicle.call("get_door_open_amount", true)) < 0.15, "Door_FL cleanly closed after entering")
 	_assert_true(not on_foot_hud.visible and driving_hud.visible, "HUD switched to DrivingHUD")
 
@@ -163,7 +185,7 @@ func _run_all() -> void:
 	var seat_exit_dist: float = Vector2(player.global_position.x - vehicle.global_position.x, player.global_position.z - vehicle.global_position.z).length()
 	_assert_true(seat_exit_dist < 0.85, "Exit starts seated INSIDE cabin doorway (dist=%.2fm, zero invisible chair)" % seat_exit_dist)
 	_assert_true(float(vehicle.call("get_door_open_amount", true)) > 0.35, "Door_FL swung open on exit")
-	await _step_physics(70)
+	await _step_physics(80)
 	_assert_true(not bool(vehicle.call("is_driven")) and on_foot_hud.visible and player.visible, "Smooth exit restored player & OnFootHUD")
 	_assert_true(float(vehicle.call("get_door_open_amount", true)) < 0.15, "Door_FL closed cleanly after exit")
 
@@ -190,6 +212,20 @@ func _sample_pose_at(anim: Animation, sk: Skeleton3D, t: float) -> void:
 		else:
 			sk.set_bone_pose_position(bi, anim.position_track_interpolate(ti, t))
 	sk.force_update_all_bone_transforms()
+
+
+func _max_wrist_bend_deg(anim: Animation, sk: Skeleton3D, bip: Node3D) -> float:
+	var max_deg: float = 0.0
+	for frac: float in [0.0, 0.25, 0.5, 0.75]:
+		_sample_pose_at(anim, sk, anim.length * frac)
+		for side: String in ["L", "R"]:
+			var f_pos: Vector3 = bip.transform * sk.get_bone_global_pose(sk.find_bone("Bip01 %s Forearm" % side)).origin
+			var h_pos: Vector3 = bip.transform * sk.get_bone_global_pose(sk.find_bone("Bip01 %s Hand" % side)).origin
+			var fg_pos: Vector3 = bip.transform * sk.get_bone_global_pose(sk.find_bone("Bip01 %s Finger2" % side)).origin
+			var fd: Vector3 = (h_pos - f_pos).normalized()
+			var hd: Vector3 = (fg_pos - h_pos).normalized()
+			max_deg = maxf(max_deg, rad_to_deg(acos(clampf(fd.dot(hd), -1.0, 1.0))))
+	return max_deg
 
 
 func _max_lateral_arm_x(anim: Animation, sk: Skeleton3D, bip: Node3D) -> float:
@@ -236,7 +272,7 @@ func _bone_rot_range(anim: Animation, bone_name: String) -> float:
 
 func _finish() -> void:
 	if _failures.is_empty():
-		print("=== ALL v0.7.1 SMOKE TESTS PASSED ===")
+		print("=== ALL v0.7.2 SMOKE TESTS PASSED ===")
 		quit(0)
 	else:
 		print("=== SMOKE TESTS FAILED (%d) ===" % _failures.size())

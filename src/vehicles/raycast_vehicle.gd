@@ -106,7 +106,8 @@ func _setup_hatch_visuals() -> void:
 		wheel_visuals_root.add_child(pivot)
 		_model_wheels.append(pivot)
 
-	# Upgrade paint, glass, headlights & taillights coherently across body + doors + bonnet + boot.
+	# Upgrade paint, glass, interior trim, headlights & taillights coherently across body + doors + bonnet + boot.
+	# CULL_DISABLED is required because mirrored Door_FR/Door_RR meshes in novara_hatch.glb carry inverted -Z normals.
 	var paint_override: StandardMaterial3D = StandardMaterial3D.new()
 	paint_override.albedo_color = Color(0.11, 0.17, 0.25, 1.0)
 	paint_override.metallic = 0.72
@@ -114,12 +115,24 @@ func _setup_hatch_visuals() -> void:
 	paint_override.clearcoat_enabled = true
 	paint_override.clearcoat = 0.85
 	paint_override.clearcoat_roughness = 0.08
+	paint_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	var glass_override: StandardMaterial3D = StandardMaterial3D.new()
-	glass_override.albedo_color = Color(0.08, 0.12, 0.16, 0.42)
+	glass_override.albedo_color = Color(0.08, 0.12, 0.16, 0.28)
 	glass_override.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass_override.metallic = 0.35
+	glass_override.metallic = 0.32
 	glass_override.roughness = 0.06
+	glass_override.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var trim_override: StandardMaterial3D = StandardMaterial3D.new()
+	trim_override.albedo_color = Color(0.14, 0.15, 0.17, 1.0)
+	trim_override.roughness = 0.78
+	trim_override.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var seat_override: StandardMaterial3D = StandardMaterial3D.new()
+	seat_override.albedo_color = Color(0.18, 0.19, 0.21, 1.0)
+	seat_override.roughness = 0.88
+	seat_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	var tail_mat: StandardMaterial3D = StandardMaterial3D.new()
 	tail_mat.albedo_color = Color(0.75, 0.06, 0.05, 1.0)
@@ -127,6 +140,7 @@ func _setup_hatch_visuals() -> void:
 	tail_mat.emission_enabled = true
 	tail_mat.emission = Color(1.0, 0.10, 0.06, 1.0)
 	tail_mat.emission_energy_multiplier = 0.5
+	tail_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_taillight_mats.append(tail_mat)
 
 	var head_mat: StandardMaterial3D = StandardMaterial3D.new()
@@ -136,6 +150,7 @@ func _setup_hatch_visuals() -> void:
 	head_mat.emission_enabled = true
 	head_mat.emission = Color(1.0, 0.95, 0.82, 1.0)
 	head_mat.emission_energy_multiplier = 0.3
+	head_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_headlight_mats.append(head_mat)
 
 	for node: Node in car_model.find_children("*", "MeshInstance3D", true, false):
@@ -151,6 +166,10 @@ func _setup_hatch_visuals() -> void:
 				mi.set_surface_override_material(s, paint_override)
 			elif mn == "glass":
 				mi.set_surface_override_material(s, glass_override)
+			elif mn == "cream" or mn == "biege" or mn == "beige":
+				mi.set_surface_override_material(s, trim_override)
+			elif "seatstone" in mn:
+				mi.set_surface_override_material(s, seat_override)
 			elif "taillightred" in mn or "lightreflectorred" in mn:
 				mi.set_surface_override_material(s, tail_mat)
 			elif mn == "lightreflector":
@@ -181,8 +200,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	# Animate real hinged doors smoothly every frame.
-	_door_fl_cur = move_toward(_door_fl_cur, _door_fl_target, 3.2 * delta)
-	_door_fr_cur = move_toward(_door_fr_cur, _door_fr_target, 3.2 * delta)
+	_door_fl_cur = move_toward(_door_fl_cur, _door_fl_target, 4.0 * delta)
+	_door_fr_cur = move_toward(_door_fr_cur, _door_fr_target, 4.0 * delta)
 	if _door_fl != null:
 		_door_fl.rotation.y = -_door_fl_cur * MAX_DOOR_ANGLE_RAD
 	if _door_fr != null:
@@ -326,9 +345,10 @@ func get_door_waypoints(is_left: bool) -> Dictionary:
 	var side: float = -1.0 if is_left else 1.0
 	return {
 		"is_left": is_left,
-		"outside": to_global(Vector3(side * 1.38, 0.0, 0.34)),
-		"sill": to_global(Vector3(side * 0.96, 0.0, 0.22)),
-		"seat": to_global(Vector3(side * 0.44, -0.06, 0.18)),
+		"outside": to_global(Vector3(side * 1.40, 0.0, 0.36)),
+		"sill": to_global(Vector3(side * 0.96, 0.12, 0.24)),
+		"seat": to_global(Vector3(side * 0.36, 0.22, 0.12)),
+		"driver_seat": to_global(Vector3(-0.36, 0.22, 0.12)),
 		"handle": to_global(Vector3(side * 0.86, 0.0, -0.08)),
 		"forward": (-global_transform.basis.z).normalized(),
 		"inward": (global_transform.basis.x * (-side)).normalized(),

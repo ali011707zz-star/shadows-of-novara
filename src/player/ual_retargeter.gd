@@ -17,11 +17,11 @@ const BONE_MAP: Array = [
 	["Bip01 L Clavicle", "DEF-shoulder.L", "", ""],
 	["Bip01 L UpperArm", "DEF-upper_arm.L", "Bip01 L Forearm", "DEF-forearm.L"],
 	["Bip01 L Forearm", "DEF-forearm.L", "Bip01 L Hand", "DEF-hand.L"],
-	["Bip01 L Hand", "DEF-hand.L", "", ""],
+	["Bip01 L Hand", "DEF-hand.L", "Bip01 L Finger2", "DEF-f_middle.01.L"],
 	["Bip01 R Clavicle", "DEF-shoulder.R", "", ""],
 	["Bip01 R UpperArm", "DEF-upper_arm.R", "Bip01 R Forearm", "DEF-forearm.R"],
 	["Bip01 R Forearm", "DEF-forearm.R", "Bip01 R Hand", "DEF-hand.R"],
-	["Bip01 R Hand", "DEF-hand.R", "", ""],
+	["Bip01 R Hand", "DEF-hand.R", "Bip01 R Finger2", "DEF-f_middle.01.R"],
 	["Bip01 L Thigh", "DEF-thigh.L", "Bip01 L Calf", "DEF-shin.L"],
 	["Bip01 L Calf", "DEF-shin.L", "Bip01 L Foot", "DEF-foot.L"],
 	["Bip01 L Foot", "DEF-foot.L", "", ""],
@@ -42,6 +42,7 @@ const CLIP_SPECS: Array = [
 	["jump_land", "Jump_Land", Animation.LOOP_NONE, 24.0],
 	["car_enter", "Sitting_Enter", Animation.LOOP_NONE, 24.0],
 	["car_exit", "Sitting_Exit", Animation.LOOP_NONE, 24.0],
+	["driving", "Driving", Animation.LOOP_LINEAR, 20.0],
 ]
 
 
@@ -383,6 +384,27 @@ static func _humanize_pose(
 		for lprefix: String in ["Bip01 L ", "Bip01 R "]:
 			var raw_t: Vector3 = _get_bone_dir_global(solved_g, rb_rest_g_inv, rb_dir_rest, lprefix + "Thigh")
 			_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, lprefix + "Thigh", Vector3(clampf(raw_t.x, -0.09, 0.09), minf(raw_t.y, -0.74), clampf(raw_t.z, -0.35, 0.62)), 1.0)
+
+	# Align BOTH hands straight along their forearm axes across ALL clips (eliminates 55-79 deg broken wrists!)
+	# and twist palms inward toward the hips/thighs for Walk/Jog/Sprint/Jump (avoids flat paddle hands).
+	var lock_palm_inward: bool = src_name in ["Sprint", "Jog_Fwd", "Jump_Start", "Jump", "Jump_Land"]
+	for side: float in [1.0, -1.0]:
+		var prefix: String = "Bip01 L " if side > 0.0 else "Bip01 R "
+		var f_name: String = prefix + "Forearm"
+		var h_name: String = prefix + "Hand"
+		if solved_g.has(f_name) and solved_g.has(h_name) and rb_dir_rest.has(f_name) and rb_dir_rest.has(h_name):
+			var fore_dir: Vector3 = _get_bone_dir_global(solved_g, rb_rest_g_inv, rb_dir_rest, f_name)
+			_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, h_name, fore_dir, 1.0)
+			if lock_palm_inward:
+				var q_h: Quaternion = solved_g[h_name] as Quaternion
+				var cur_up: Vector3 = (q_h * (rb_rest_g_inv[h_name] as Quaternion) * Vector3.UP).normalized()
+				var palm_cur: Vector3 = (q_h * (rb_rest_g_inv[h_name] as Quaternion) * Vector3(-side * 0.72, -0.68, 0.0)).normalized()
+				var palm_cur_p: Vector3 = palm_cur - fore_dir * palm_cur.dot(fore_dir)
+				var palm_tgt: Vector3 = Vector3(-side, 0.0, 0.0)
+				var palm_tgt_p: Vector3 = palm_tgt - fore_dir * palm_tgt.dot(fore_dir)
+				if palm_cur_p.length_squared() > 0.01 and palm_tgt_p.length_squared() > 0.01 and cur_up.length_squared() > 0.01:
+					var twist_q: Quaternion = _shortest_arc(palm_cur_p.normalized(), palm_tgt_p.normalized())
+					solved_g[h_name] = (twist_q * q_h).normalized()
 
 
 
