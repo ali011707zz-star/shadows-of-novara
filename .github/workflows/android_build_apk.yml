@@ -11,6 +11,9 @@ env:
   GODOT_VERSION: "4.7.2"
   EXPORT_NAME: "ShadowsOfNovara"
 
+permissions:
+  contents: write
+
 jobs:
   smoke-test-and-build-apk:
     runs-on: ubuntu-latest
@@ -105,3 +108,19 @@ jobs:
           name: ${{ env.EXPORT_NAME }}-android-apk
           path: build/android/*.apk
           retention-days: 30
+
+      - name: Publish Direct APK Release (latest)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APP_VER="$(grep -E '^config/version=' project.godot | cut -d'"' -f2 || echo 'dev')"
+          APK_PATH="build/android/${EXPORT_NAME}-debug.apk"
+          git tag -f latest
+          git push origin refs/tags/latest --force
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest "${APK_PATH}" --clobber
+            gh release edit latest --title "Shadows of Novara v${APP_VER} (Latest APK)" --notes "تحميل مباشر لملف APK (الإصدار v${APP_VER} — ${GITHUB_SHA::7})." --latest
+          else
+            gh release create latest "${APK_PATH}" --title "Shadows of Novara v${APP_VER} (Latest APK)" --notes "تحميل مباشر لملف APK (الإصدار v${APP_VER} — ${GITHUB_SHA::7})." --latest
+          fi
