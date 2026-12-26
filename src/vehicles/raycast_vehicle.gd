@@ -322,18 +322,40 @@ func set_touch_controls(throttle: float, steer: float, handbrake: bool) -> void:
 	_has_touch_override = true
 
 
-func get_exit_world_position() -> Vector3:
-	for pos: Vector3 in [exit_left.global_position, exit_right.global_position, global_position + Vector3.UP * 2.2]:
-		var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 0.9, pos + Vector3.UP * 0.6, 1)
+func get_door_waypoints(is_left: bool) -> Dictionary:
+	var side: float = -1.0 if is_left else 1.0
+	return {
+		"is_left": is_left,
+		"outside": to_global(Vector3(side * 1.38, 0.0, 0.34)),
+		"sill": to_global(Vector3(side * 0.96, 0.0, 0.22)),
+		"seat": to_global(Vector3(side * 0.44, -0.06, 0.18)),
+		"handle": to_global(Vector3(side * 0.86, 0.0, -0.08)),
+		"forward": (-global_transform.basis.z).normalized(),
+		"inward": (global_transform.basis.x * (-side)).normalized(),
+		"outward": (global_transform.basis.x * side).normalized(),
+	}
+
+
+func get_exit_door_info() -> Dictionary:
+	for is_left: bool in [true, false]:
+		var wp: Dictionary = get_door_waypoints(is_left)
+		var out_pos: Vector3 = wp["outside"] as Vector3
+		var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 0.9, out_pos + Vector3.UP * 0.6, 1)
 		q.exclude = [get_rid()]
 		if get_world_3d().direct_space_state.intersect_ray(q).is_empty():
-			return pos
-	return global_position + Vector3.UP * 2.3
+			return wp
+	var fallback: Dictionary = get_door_waypoints(true)
+	fallback["outside"] = global_position + Vector3.UP * 2.1
+	return fallback
+
+
+func get_exit_world_position() -> Vector3:
+	return get_exit_door_info()["outside"] as Vector3
 
 
 func get_nearest_door_info(actor_pos: Vector3) -> Dictionary:
-	var left_door: Vector3 = to_global(Vector3(-1.55, 0.0, 0.08))
-	var right_door: Vector3 = to_global(Vector3(1.55, 0.0, 0.08))
+	var left_door: Vector3 = to_global(Vector3(-1.38, 0.0, 0.34))
+	var right_door: Vector3 = to_global(Vector3(1.38, 0.0, 0.34))
 	var use_left: bool = actor_pos.distance_squared_to(left_door) <= actor_pos.distance_squared_to(right_door)
 	return {"is_left": use_left, "pos": left_door if use_left else right_door}
 

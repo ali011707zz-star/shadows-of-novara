@@ -14,7 +14,7 @@ enum ActionState {
 
 # Tuned directly to measured UAL1 natural stride speeds (Walk=1.04, Jog=2.51, Sprint=3.28 m/s).
 @export var walk_speed: float = 1.48
-@export var sprint_speed: float = 4.55
+@export var sprint_speed: float = 4.10
 @export var acceleration: float = 9.0
 @export var air_acceleration: float = 4.2
 @export var deceleration: float = 11.5
@@ -44,6 +44,7 @@ var _sprint_override: bool = false
 var _target_car: Node3D = null
 var _entry_door_pos: Vector3 = Vector3.ZERO
 var _entry_is_left: bool = true
+var _door_wp: Dictionary = {}
 var _trans_phase: int = 0
 var _trans_timer: float = 0.0
 
@@ -132,7 +133,7 @@ func _physics_process(delta: float) -> void:
 	_update_visuals_and_animation(new_hvel, delta, on_floor)
 
 
-## Walks to nearest door -> swings real hinged door open -> steps in -> closes door -> starts engine.
+## Walks to outside door threshold -> swings real hinged door open -> steps onto seat -> closes door -> starts engine.
 func start_vehicle_entry(vehicle: Node3D) -> void:
 	if _state != ActionState.ON_FOOT or vehicle == null:
 		return
@@ -143,7 +144,12 @@ func start_vehicle_entry(vehicle: Node3D) -> void:
 		_entry_door_pos = info["pos"] as Vector3
 	else:
 		_entry_is_left = true
-		_entry_door_pos = vehicle.global_position + vehicle.global_transform.basis.x * -1.55
+		_entry_door_pos = vehicle.global_position + vehicle.global_transform.basis.x * -1.38
+	if vehicle.has_method("get_door_waypoints"):
+		_door_wp = vehicle.call("get_door_waypoints", _entry_is_left)
+		_entry_door_pos = _door_wp["outside"] as Vector3
+	else:
+		_door_wp = {}
 	_state = ActionState.ENTERING_CAR
 	_trans_phase = 0
 	_trans_timer = 0.0
@@ -158,39 +164,61 @@ func _tick_entering_car(delta: float) -> void:
 	if _target_car == null:
 		_abort_vehicle_transition()
 		return
+	if _target_car.has_method("get_door_waypoints"):
+		_door_wp = _target_car.call("get_door_waypoints", _entry_is_left)
 	_trans_timer += delta
-	var door_pos: Vector3 = Vector3(_entry_door_pos.x, global_position.y, _entry_door_pos.z)
+	var ground_y: float = _target_car.global_position.y
+	var outside_pos: Vector3 = (_door_wp.get("outside", _entry_door_pos) as Vector3)
+	outside_pos.y = ground_y
+	var sill_pos: Vector3 = (_door_wp.get("sill", _entry_door_pos) as Vector3)
+	sill_pos.y = ground_y
+	var seat_pos: Vector3 = (_door_wp.get("seat", _target_car.global_position) as Vector3)
+	seat_pos.y = ground_y - 0.06
+	var inward_dir: Vector3 = (_door_wp.get("inward", (_target_car.global_position - global_position).normalized()) as Vector3)
+	var fwd_dir: Vector3 = (_door_wp.get("forward", -_target_car.global_transform.basis.z) as Vector3)
+	var inward_yaw: float = atan2(-inward_dir.x, -inward_dir.z)
+	var fwd_yaw: float = atan2(-fwd_dir.x, -fwd_dir.z)
 
 	if _trans_phase == 0:
-		# Phase 0: Walk to the outside door handle.
-		var to_door: Vector3 = door_pos - global_position
+		# Phase 0: Walk calmly to the threshold beside the rear edge of the door.
+		var to_door: Vector3 = outside_pos - global_position
 		to_door.y = 0.0
 		var dist: float = to_door.length()
-		if dist > 0.14 and _trans_timer < 0.85:
+		if dist > 0.12 and _trans_timer < 0.90:
 			var step_dir: Vector3 = to_door / dist
-			global_position += step_dir * minf(dist, 2.6 * delta)
-			visual_root.rotation.y = lerp_angle(visual_root.rotation.y, atan2(-step_dir.x, -step_dir.z), minf(12.0 * delta, 1.0))
-			_play_animation("ual_walk", 0.14, 1.35)
+			global_position += step_dir * minf(dist, 2.35 * delta)
+			visual_root.rotation.y = lerp_angle(visual_root.rotation.y, atan2(-step_dir.x, -step_dir.z), minf(11.0 * delta, 1.0))
+			_play_animation("ual_walk", 0.14, 1.32)
 		else:
 			_trans_phase = 1
 			_trans_timer = 0.0
-			var to_car: Vector3 = _target_car.global_position - global_position
-			to_car.y = 0.0
-			if to_car.length_squared() > 0.001:
-				visual_root.rotation.y = atan2(-to_car.x, -to_car.z)
+			global_position = Vector3(outside_pos.x, global_position.y, outside_pos.z)
+			visual_root.rotation.y = inward_yaw
 			if _target_car.has_method("set_door_open"):
 				_target_car.call("set_door_open", _entry_is_left, 1.0)
 			EventBus.vehicle_door_open_sfx.emit()
 			_play_animation("idle", 0.12, 1.0)
 	elif _trans_phase == 1:
-		# Phase 1: Wait smoothly as real car door swings open (0.34s).
-		if _trans_timer >= 0.34:
+		# Phase 1: Wait smoothly as real car door swings open past chest (0.36s).
+		global_position = Vector3(outside_pos.x, ground_y, outside_pos.z)
+		visual_root.rotation.y = lerp_angle(visual_root.rotation.y, inward_yaw, minf(10.0 * delta, 1.0))
+		if _trans_timer >= 0.36:
 			_trans_phase = 2
 			_trans_timer = 0.0
-			_play_animation("car_enter", 0.10, 1.55)
+			_play_animation("car_enter", 0.08, 1.65)
 	elif _trans_phase == 2:
-		# Phase 2: Step cleanly into the open doorframe (staying outside roof!).
-		if _trans_timer >= 0.42:
+		# Phase 2: Step cleanly through open doorframe onto actual seat cushion while turning forward.
+		var u: float = clampf(_trans_timer / 0.68, 0.0, 1.0)
+		var s: float = u * u * (3.0 - 2.0 * u)
+		if s < 0.45:
+			var k: float = s / 0.45
+			global_position = outside_pos.lerp(sill_pos, k)
+			visual_root.rotation.y = lerp_angle(inward_yaw, inward_yaw, k)
+		else:
+			var k: float = (s - 0.45) / 0.55
+			global_position = sill_pos.lerp(seat_pos, k)
+			visual_root.rotation.y = lerp_angle(inward_yaw, fwd_yaw, k)
+		if _trans_timer >= 0.68:
 			_trans_phase = 3
 			_trans_timer = 0.0
 			visible = false
@@ -199,7 +227,7 @@ func _tick_entering_car(delta: float) -> void:
 			EventBus.vehicle_door_close_sfx.emit()
 	elif _trans_phase == 3:
 		# Phase 3: Door swings shut -> hand control over & crank engine!
-		if _trans_timer >= 0.28:
+		if _trans_timer >= 0.30:
 			var car: Node3D = _target_car
 			_target_car = null
 			if car.has_method("enter_vehicle"):
@@ -207,15 +235,54 @@ func _tick_entering_car(delta: float) -> void:
 
 
 func _tick_exiting_car(delta: float) -> void:
+	if _target_car == null:
+		_abort_vehicle_transition()
+		return
+	if _target_car.has_method("get_door_waypoints"):
+		_door_wp = _target_car.call("get_door_waypoints", _entry_is_left)
 	_trans_timer += delta
-	if _trans_phase == 0 and _trans_timer >= 0.26:
-		_trans_phase = 1
-		_trans_timer = 0.0
-		if _target_car != null and _target_car.has_method("set_door_open"):
-			_target_car.call("set_door_open", true, 0.0)
-		EventBus.vehicle_door_close_sfx.emit()
-	elif _trans_phase == 1 and _trans_timer >= 0.28:
+	var ground_y: float = _target_car.global_position.y
+	var outside_pos: Vector3 = (_door_wp.get("outside", global_position) as Vector3)
+	outside_pos.y = ground_y
+	var sill_pos: Vector3 = (_door_wp.get("sill", global_position) as Vector3)
+	sill_pos.y = ground_y
+	var seat_pos: Vector3 = (_door_wp.get("seat", global_position) as Vector3)
+	seat_pos.y = ground_y - 0.06
+	var fwd_dir: Vector3 = (_door_wp.get("forward", -_target_car.global_transform.basis.z) as Vector3)
+	var out_dir: Vector3 = (_door_wp.get("outward", -_target_car.global_transform.basis.x) as Vector3)
+	var fwd_yaw: float = atan2(-fwd_dir.x, -fwd_dir.z)
+	var out_yaw: float = atan2(-out_dir.x, -out_dir.z)
+
+	if _trans_phase == 0:
+		# Phase 0: Seated inside cabin as real door swings open (zero invisible chair!).
+		global_position = seat_pos
+		visual_root.rotation.y = fwd_yaw
+		if _trans_timer >= 0.18:
+			_trans_phase = 1
+			_trans_timer = 0.0
+	elif _trans_phase == 1:
+		# Phase 1: Slide cleanly from seat -> sill -> outside while standing upright.
+		var u: float = clampf(_trans_timer / 0.54, 0.0, 1.0)
+		var s: float = u * u * (3.0 - 2.0 * u)
+		if s < 0.5:
+			var k: float = s / 0.5
+			global_position = seat_pos.lerp(sill_pos, k)
+			visual_root.rotation.y = lerp_angle(fwd_yaw, out_yaw, k * 0.7)
+		else:
+			var k: float = (s - 0.5) / 0.5
+			global_position = sill_pos.lerp(outside_pos, k)
+			visual_root.rotation.y = lerp_angle(fwd_yaw, out_yaw, 0.7 + k * 0.3)
+		if _trans_timer >= 0.54:
+			_trans_phase = 2
+			_trans_timer = 0.0
+			global_position = outside_pos
+			if _target_car.has_method("set_door_open"):
+				_target_car.call("set_door_open", _entry_is_left, 0.0)
+			EventBus.vehicle_door_close_sfx.emit()
+			_play_animation("idle", 0.16, 1.0)
+	elif _trans_phase == 2 and _trans_timer >= 0.30:
 		_target_car = null
+		_door_wp = {}
 		_state = ActionState.ON_FOOT
 		collision_shape.set_deferred("disabled", false)
 		interaction_sensor.set_sensor_enabled(true)
@@ -246,6 +313,7 @@ func is_transitioning_vehicle() -> bool:
 func reset_to_transform(spawn_transform: Transform3D) -> void:
 	_state = ActionState.ON_FOOT
 	_target_car = null
+	_door_wp = {}
 	global_transform = spawn_transform
 	velocity = Vector3.ZERO
 	_coyote_timer = 0.0
@@ -282,20 +350,20 @@ func _update_visuals_and_animation(horizontal_velocity: Vector3, delta: float, o
 		var target_yaw: float = atan2(-horizontal_velocity.x, -horizontal_velocity.z)
 		visual_root.rotation.y = lerp_angle(visual_root.rotation.y, target_yaw, minf(turn_speed * delta, 1.0))
 
-	var target_lean: float = -0.04 if (on_floor and speed > 3.2) else 0.0
+	var target_lean: float = -0.06 if (on_floor and speed > 3.1) else 0.0
 	visual_root.rotation.x = lerpf(visual_root.rotation.x, target_lean, minf(8.0 * delta, 1.0))
 
 	if not on_floor and (_jump_launch_timer > 0.0 or _air_grace_timer > 0.12):
 		if _jump_launch_timer > 0.0 and velocity.y > 0.8:
-			_play_animation("jump_start", 0.08, 1.5)
+			_play_animation("jump_start", 0.08, 1.35)
 		else:
 			_play_animation("jump_air", 0.16, 1.0)
 	elif _land_timer > 0.0 and speed < 1.1:
 		_play_animation("jump_land", 0.08, 1.65)
-	elif speed > 3.25:
-		_play_animation("sprint", 0.16, clampf(speed / 3.28, 0.90, 1.48))
+	elif speed > 3.15:
+		_play_animation("sprint", 0.16, clampf(speed / 3.28, 0.90, 1.32))
 	elif speed > 2.05:
-		_play_animation("jog", 0.16, clampf(speed / 2.51, 0.82, 1.32))
+		_play_animation("jog", 0.16, clampf(speed / 2.51, 0.82, 1.28))
 	elif speed > 0.14:
 		_play_animation("ual_walk", 0.20, clampf(speed / 1.04, 0.72, 1.48))
 	else:
@@ -319,6 +387,7 @@ func _on_entered_vehicle(_vehicle: Node3D) -> void:
 	velocity = Vector3.ZERO
 	visible = false
 	visual_root.position = Vector3.ZERO
+	visual_root.rotation.x = 0.0
 	collision_shape.set_deferred("disabled", true)
 	interaction_sensor.set_sensor_enabled(false)
 	camera_pivot.set_active(false)
@@ -326,25 +395,27 @@ func _on_entered_vehicle(_vehicle: Node3D) -> void:
 
 func _on_exited_vehicle(vehicle: Node3D) -> void:
 	_target_car = vehicle
-	var exit_pos: Vector3 = vehicle.global_position + vehicle.global_transform.basis.x * -2.15 + Vector3.UP * 0.05
-	if vehicle.has_method("get_exit_world_position"):
-		exit_pos = vehicle.call("get_exit_world_position")
-	global_position = exit_pos
+	if vehicle.has_method("get_exit_door_info"):
+		_door_wp = vehicle.call("get_exit_door_info")
+		_entry_is_left = bool(_door_wp["is_left"])
+	else:
+		_door_wp = {}
+		_entry_is_left = true
+	var seat_pos: Vector3 = (_door_wp.get("seat", vehicle.global_position + vehicle.global_transform.basis.x * -0.46) as Vector3)
+	seat_pos.y = vehicle.global_position.y - 0.06
+	global_position = seat_pos
 	velocity = Vector3.ZERO
 	_state = ActionState.EXITING_CAR
 	_trans_phase = 0
 	_trans_timer = 0.0
 	visible = true
 	visual_root.position = Vector3.ZERO
+	visual_root.rotation.x = 0.0
 	if vehicle.has_method("set_door_open"):
-		vehicle.call("set_door_open", true, 1.0)
+		vehicle.call("set_door_open", _entry_is_left, 1.0)
 	EventBus.vehicle_door_open_sfx.emit()
-	var to_away: Vector3 = global_position - vehicle.global_position
-	to_away.y = 0.0
-	if to_away.length_squared() > 0.001:
-		visual_root.rotation.y = atan2(-to_away.x, -to_away.z)
+	var fwd_dir: Vector3 = (_door_wp.get("forward", -vehicle.global_transform.basis.z) as Vector3)
+	visual_root.rotation.y = atan2(-fwd_dir.x, -fwd_dir.z)
 	camera_pivot.set_yaw(vehicle.global_transform.basis.get_euler().y)
 	camera_pivot.set_active(true)
-	_play_animation("car_exit", 0.06, 1.65)
-	if _anim_player != null and _anim_player.has_animation("car_exit"):
-		_anim_player.seek(0.32, true)
+	_play_animation("car_exit", 0.04, 1.48)
