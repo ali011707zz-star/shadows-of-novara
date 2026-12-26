@@ -13,4 +13,6 @@
   - Car engine loops (`loop_0..5.wav`): domasx2 (`CC0-1.0`).
   - Car engine start (`engine_start.wav`): looneybits (`CC0-1.0`).
   - Tire squeal loop (`tire_squeal.wav`): qubodup (`CC-BY 3.0`).
-- **Legacy Unused Prototype Assets (excluded from APK export)** — `src/assets/cc0/kenney_*`, `src/assets/cc0/quaternius_characters/` (`CC0 1.0`).
+- **Novara Hatch Vehicle (Prototype Test Asset with Hinged Doors & Audio)** — `src/assets/private_proto/novara_hatch/` (sourced from `ketanp1204/Godot_RaycastVehicle` with no explicit license file; renamed & intended strictly for private prototyping until replaced with a licensed CC-BY/CC0 door-rigged model for public release).
+- **Vehicle Physics Tuning Reference** — `DAShoe1/Godot-Easy-Vehicle-Physics` (`MIT License`, anti-roll ratio, nonlinear steering, fast countersteer, upright stability).
+- **Legacy Unused Prototype Assets (excluded from APK export)** — `src/assets/cc0/kenney_*`, `src/assets/cc0/quaternius_characters/`, `src/assets/cc_by/ovcs_sedan/` (`CC0 1.0` / `CC-BY 4.0`).

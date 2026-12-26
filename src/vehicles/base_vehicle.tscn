@@ -4,13 +4,13 @@
 [ext_resource type="Resource" path="res://src/vehicles/configs/salim_sedan.tres" id="2_cfg"]
 [ext_resource type="Script" path="res://src/core/interactable_component.gd" id="3_int"]
 [ext_resource type="Script" path="res://src/vehicles/vehicle_camera.gd" id="4_cam"]
-[ext_resource type="PackedScene" path="res://src/assets/cc_by/ovcs_sedan/sedan.glb" id="5_car"]
+[ext_resource type="PackedScene" path="res://src/assets/private_proto/novara_hatch/novara_hatch.glb" id="5_car"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_body"]
-size = Vector3(2.04, 0.68, 4.78)
+size = Vector3(1.86, 0.72, 4.35)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_cabin"]
-size = Vector3(1.66, 0.52, 2.25)
+size = Vector3(1.62, 0.58, 2.35)
 
 [sub_resource type="SphereShape3D" id="SphereShape3D_door"]
 radius = 3.1
@@ -25,34 +25,34 @@ script = ExtResource("1_veh")
 config = ExtResource("2_cfg")
 
 [node name="BodyCollision" type="CollisionShape3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.64, 0.08)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.62, 0.05)
 shape = SubResource("BoxShape3D_body")
 
 [node name="CabinCollision" type="CollisionShape3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.22, 0.25)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.32, 0.25)
 shape = SubResource("BoxShape3D_cabin")
 
 [node name="CarModel" parent="." instance=ExtResource("5_car")]
-transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, 0)
 
 [node name="WheelVisuals" type="Node3D" parent="."]
 
 [node name="WheelRays" type="Node3D" parent="."]
 
 [node name="RayFL" type="RayCast3D" parent="WheelRays"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.816, 0.72, -1.458)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.81, 0.72, -1.264)
 target_position = Vector3(0, -1.0, 0)
 
 [node name="RayFR" type="RayCast3D" parent="WheelRays"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.816, 0.72, -1.458)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.81, 0.72, -1.264)
 target_position = Vector3(0, -1.0, 0)
 
 [node name="RayRL" type="RayCast3D" parent="WheelRays"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.816, 0.72, 1.458)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.81, 0.72, 1.424)
 target_position = Vector3(0, -1.0, 0)
 
 [node name="RayRR" type="RayCast3D" parent="WheelRays"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.816, 0.72, 1.458)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.81, 0.72, 1.424)
 target_position = Vector3(0, -1.0, 0)
 
 [node name="InteractableComponent" type="Area3D" parent="."]
@@ -64,21 +64,21 @@ prompt_label = "دخول السيارة"
 shape = SubResource("SphereShape3D_door")
 
 [node name="ExitLeft" type="Marker3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.35, 0.25, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.15, 0.15, 0.08)
 
 [node name="ExitRight" type="Marker3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.35, 0.25, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.15, 0.15, 0.08)
 
 [node name="VehicleCamera" type="Node3D" parent="."]
 script = ExtResource("4_cam")
-follow_height = 1.65
-follow_distance = 6.3
-pitch_deg = -11.5
+follow_height = 1.72
+follow_distance = 6.1
+pitch_deg = -12.0
 
 [node name="SpringArm3D" type="SpringArm3D" parent="VehicleCamera"]
 collision_mask = 1
 shape = SubResource("SphereShape3D_cam")
-spring_length = 6.3
+spring_length = 6.1
 margin = 0.3
 
 [node name="Camera3D" type="Camera3D" parent="VehicleCamera/SpringArm3D"]

@@ -215,11 +215,20 @@ static func _bake_clip_pure(
 	var steps: int = maxi(int(ceil(src_anim.length * fps)), 2)
 	var dt: float = src_anim.length / float(steps)
 	var ual_hips_idx: int = int(ual_idx_map["Bip01 Pelvis"])
+	var ual_lf_idx: int = ual_sk.find_bone("DEF-foot.L")
+	var ual_rf_idx: int = ual_sk.find_bone("DEF-foot.R")
+	var lf_ys: PackedFloat32Array = PackedFloat32Array()
+	var rf_ys: PackedFloat32Array = PackedFloat32Array()
+	var sample_times: PackedFloat32Array = PackedFloat32Array()
 
 	for step_i: int in range(steps + 1):
 		var t: float = minf(float(step_i) * dt, src_anim.length)
 		var g_cache: Dictionary = {}
 		var hips_g: Transform3D = _eval_bone_global(ual_hips_idx, t, src_anim, pos_tracks, rot_tracks, ual_parents, ual_rest_pos, ual_rest_rot, ual_root_xform, g_cache)
+		if ual_lf_idx != -1 and ual_rf_idx != -1:
+			sample_times.append(t)
+			lf_ys.append(_eval_bone_global(ual_lf_idx, t, src_anim, pos_tracks, rot_tracks, ual_parents, ual_rest_pos, ual_rest_rot, ual_root_xform, g_cache).origin.y)
+			rf_ys.append(_eval_bone_global(ual_rf_idx, t, src_anim, pos_tracks, rot_tracks, ual_parents, ual_rest_pos, ual_rest_rot, ual_root_xform, g_cache).origin.y)
 		var avatar_pelvis: Vector3 = Vector3(0.0, hips_g.origin.y * hip_scale, 0.0)
 		if src_name == "Walk" or src_name == "Sprint" or src_name == "Jog_Fwd":
 			avatar_pelvis.y = clampf(avatar_pelvis.y, rb_pelvis_rest_y - 0.14, rb_pelvis_rest_y + 0.12)
@@ -250,7 +259,33 @@ static func _bake_clip_pure(
 			var local_q: Quaternion = (bip_rot_inv * target_g).normalized() if rname == "Bip01 Pelvis" else (parent_g.inverse() * target_g).normalized()
 			dst.track_insert_key(int(out_rot_tracks[rname]), t, local_q)
 
+	if src_name == "Walk" or src_name == "Sprint" or src_name == "Jog_Fwd":
+		_add_footstep_method_track(dst, sample_times, lf_ys, rf_ys)
+
 	return dst
+
+
+static func _add_footstep_method_track(
+	anim: Animation,
+	times: PackedFloat32Array,
+	lf_ys: PackedFloat32Array,
+	rf_ys: PackedFloat32Array
+) -> void:
+	var n: int = times.size()
+	if n < 4:
+		return
+	var lf_min_i: int = 0
+	var rf_min_i: int = 0
+	for i: int in range(1, n - 1):
+		if lf_ys[i] < lf_ys[lf_min_i]:
+			lf_min_i = i
+		if rf_ys[i] < rf_ys[rf_min_i]:
+			rf_min_i = i
+	var mti: int = anim.add_track(Animation.TYPE_METHOD)
+	anim.track_set_path(mti, NodePath("../.."))
+	anim.track_insert_key(mti, times[lf_min_i], {"method": "on_anim_footstep", "args": []})
+	if absi(lf_min_i - rf_min_i) >= 2:
+		anim.track_insert_key(mti, times[rf_min_i], {"method": "on_anim_footstep", "args": []})
 
 
 static func _eval_bone_global(
