@@ -30,6 +30,7 @@ var _in_vehicle: bool = false
 func _ready() -> void:
 	_gravity = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
 	GameManager.active_player = self
+	_apply_character_palette()
 	_setup_character_animations()
 	EventBus.player_entered_vehicle.connect(_on_entered_vehicle)
 	EventBus.player_exited_vehicle.connect(_on_exited_vehicle)
@@ -111,6 +112,30 @@ func is_in_vehicle() -> bool:
 ## Returns the active animation clip name (useful for automated tests).
 func get_current_animation() -> String:
 	return _current_anim
+
+
+func _apply_character_palette() -> void:
+	var meshes: Array[Node] = visual_root.find_children("*", "MeshInstance3D", true, false)
+	if meshes.is_empty():
+		return
+	var mi: MeshInstance3D = meshes[0] as MeshInstance3D
+	if mi.mesh == null:
+		return
+	var overrides: Dictionary = {
+		"Skin": Color(0.84, 0.64, 0.48, 1.0),
+		"Shirt": Color(0.14, 0.40, 0.49, 1.0),
+		"Pants": Color(0.17, 0.20, 0.25, 1.0),
+		"Belt": Color(0.28, 0.20, 0.14, 1.0),
+		"Hair": Color(0.22, 0.15, 0.10, 1.0),
+	}
+	for s: int in range(mi.mesh.get_surface_count()):
+		var mat: Material = mi.mesh.surface_get_material(s)
+		if mat is StandardMaterial3D:
+			var sm: StandardMaterial3D = (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+			if overrides.has(sm.resource_name):
+				sm.albedo_color = overrides[sm.resource_name]
+				sm.roughness = 0.78
+			mi.set_surface_override_material(s, sm)
 
 
 func _setup_character_animations() -> void:

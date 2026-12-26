@@ -88,9 +88,19 @@ func _run_all() -> void:
 	_assert_true(steer_l.position.x < steer_r.position.x, "Steer Left arrow physically left of Steer Right")
 	_assert_true(brake_btn.position.x < gas_btn.position.x, "Reverse/Brake arrow physically left of Gas arrow")
 
-	# 5. Verify ground settling & CC0 character animation transitions.
+	# 5. Verify ground settling, anti-clip probes, warm skin material, GarageSign & CC0 animations.
 	_assert_true(player.global_position.y > -0.2 and player.global_position.y < 1.0, "Player settled on ground (y=%.3f)" % player.global_position.y)
 	_assert_true(vehicle.global_position.y > -0.2 and vehicle.global_position.y < 1.0, "Vehicle settled on ground (y=%.3f)" % vehicle.global_position.y)
+	var player_arm: SpringArm3D = player.get_node("CameraPivot/SpringArm3D") as SpringArm3D
+	var car_arm: SpringArm3D = vehicle.get_node("VehicleCamera/SpringArm3D") as SpringArm3D
+	_assert_true(player_arm.shape != null and car_arm.shape != null, "SpringArm3D sphere anti-clip probes attached")
+	var garage_sign: Node3D = arena.get_node("GarageSign") as Node3D
+	_assert_true(garage_sign.position.z > -18.0, "GarageSign placed in front of garage facade (z=%.1f)" % garage_sign.position.z)
+	var ground_mesh: Node3D = arena.get_node("Ground/MeshInstance3D") as Node3D
+	_assert_true(ground_mesh.position.y < -0.04, "Ground visual mesh lowered below road asphalt (y=%.2f)" % ground_mesh.position.y)
+	var char_mesh: MeshInstance3D = player.get_node("VisualRoot").find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+	var skin_mat: StandardMaterial3D = char_mesh.get_surface_override_material(0) as StandardMaterial3D
+	_assert_true(skin_mat != null and skin_mat.albedo_color.r > 0.6, "Salim Skin material brightened (r=%.2f)" % (skin_mat.albedo_color.r if skin_mat else -1.0))
 	_assert_true(String(player.call("get_current_animation")) == "Idle", "Quaternius character starts in Idle")
 
 	var start_pos: Vector3 = player.global_position
