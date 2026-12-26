@@ -1,0 +1,176 @@
+[gd_scene load_steps=16 format=3]
+
+[ext_resource type="Script" path="res://src/vehicles/raycast_vehicle.gd" id="1_veh"]
+[ext_resource type="Resource" path="res://src/vehicles/configs/salim_sedan.tres" id="2_cfg"]
+[ext_resource type="Script" path="res://src/core/interactable_component.gd" id="3_int"]
+[ext_resource type="Script" path="res://src/vehicles/vehicle_camera.gd" id="4_cam"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_body"]
+size = Vector3(1.9, 0.62, 4.3)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_cabin"]
+size = Vector3(1.66, 0.5, 2.05)
+
+[sub_resource type="StandardMaterial3D" id="Mat_paint"]
+albedo_color = Color(0.72, 0.27, 0.19, 1)
+metallic = 0.35
+roughness = 0.38
+
+[sub_resource type="StandardMaterial3D" id="Mat_glass"]
+albedo_color = Color(0.14, 0.22, 0.28, 1)
+metallic = 0.6
+roughness = 0.12
+
+[sub_resource type="StandardMaterial3D" id="Mat_tire"]
+albedo_color = Color(0.12, 0.12, 0.13, 1)
+roughness = 0.9
+
+[sub_resource type="StandardMaterial3D" id="Mat_headlight"]
+albedo_color = Color(1, 0.94, 0.78, 1)
+emission_enabled = true
+emission = Color(1, 0.9, 0.65, 1)
+emission_energy_multiplier = 2.0
+
+[sub_resource type="StandardMaterial3D" id="Mat_taillight"]
+albedo_color = Color(0.85, 0.14, 0.12, 1)
+emission_enabled = true
+emission = Color(0.9, 0.15, 0.1, 1)
+emission_energy_multiplier = 1.6
+
+[sub_resource type="BoxMesh" id="Mesh_body"]
+material = SubResource("Mat_paint")
+size = Vector3(1.9, 0.62, 4.3)
+
+[sub_resource type="BoxMesh" id="Mesh_cabin"]
+material = SubResource("Mat_glass")
+size = Vector3(1.66, 0.5, 2.05)
+
+[sub_resource type="CylinderMesh" id="Mesh_tire"]
+material = SubResource("Mat_tire")
+top_radius = 0.36
+bottom_radius = 0.36
+height = 0.28
+radial_segments = 16
+
+[sub_resource type="BoxMesh" id="Mesh_light"]
+material = SubResource("Mat_headlight")
+size = Vector3(0.4, 0.14, 0.08)
+
+[sub_resource type="BoxMesh" id="Mesh_tail"]
+material = SubResource("Mat_taillight")
+size = Vector3(0.42, 0.13, 0.08)
+
+[sub_resource type="SphereShape3D" id="SphereShape3D_door"]
+radius = 2.8
+
+[node name="SalimSedan" type="RigidBody3D"]
+collision_layer = 4
+collision_mask = 7
+script = ExtResource("1_veh")
+config = ExtResource("2_cfg")
+
+[node name="BodyCollision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.72, 0)
+shape = SubResource("BoxShape3D_body")
+
+[node name="CabinCollision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.27, 0.18)
+shape = SubResource("BoxShape3D_cabin")
+
+[node name="BodyMesh" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.72, 0)
+mesh = SubResource("Mesh_body")
+
+[node name="CabinMesh" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.27, 0.18)
+mesh = SubResource("Mesh_cabin")
+
+[node name="HeadlightL" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.62, 0.76, -2.16)
+mesh = SubResource("Mesh_light")
+
+[node name="HeadlightR" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.62, 0.76, -2.16)
+mesh = SubResource("Mesh_light")
+
+[node name="TaillightL" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.62, 0.78, 2.16)
+mesh = SubResource("Mesh_tail")
+
+[node name="TaillightR" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.62, 0.78, 2.16)
+mesh = SubResource("Mesh_tail")
+
+[node name="WheelRays" type="Node3D" parent="."]
+
+[node name="RayFL" type="RayCast3D" parent="WheelRays"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.92, 0.8, -1.35)
+target_position = Vector3(0, -1.1, 0)
+
+[node name="RayFR" type="RayCast3D" parent="WheelRays"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.92, 0.8, -1.35)
+target_position = Vector3(0, -1.1, 0)
+
+[node name="RayRL" type="RayCast3D" parent="WheelRays"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.92, 0.8, 1.35)
+target_position = Vector3(0, -1.1, 0)
+
+[node name="RayRR" type="RayCast3D" parent="WheelRays"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.92, 0.8, 1.35)
+target_position = Vector3(0, -1.1, 0)
+
+[node name="WheelVisuals" type="Node3D" parent="."]
+
+[node name="WheelFL" type="Node3D" parent="WheelVisuals"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.92, 0.36, -1.35)
+
+[node name="Tire" type="MeshInstance3D" parent="WheelVisuals/WheelFL"]
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("Mesh_tire")
+
+[node name="WheelFR" type="Node3D" parent="WheelVisuals"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.92, 0.36, -1.35)
+
+[node name="Tire" type="MeshInstance3D" parent="WheelVisuals/WheelFR"]
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("Mesh_tire")
+
+[node name="WheelRL" type="Node3D" parent="WheelVisuals"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.92, 0.36, 1.35)
+
+[node name="Tire" type="MeshInstance3D" parent="WheelVisuals/WheelRL"]
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("Mesh_tire")
+
+[node name="WheelRR" type="Node3D" parent="WheelVisuals"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.92, 0.36, 1.35)
+
+[node name="Tire" type="MeshInstance3D" parent="WheelVisuals/WheelRR"]
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("Mesh_tire")
+
+[node name="InteractableComponent" type="Area3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.85, 0)
+script = ExtResource("3_int")
+prompt_label = "دخول السيارة"
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="InteractableComponent"]
+shape = SubResource("SphereShape3D_door")
+
+[node name="ExitLeft" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.1, 0.25, 0)
+
+[node name="ExitRight" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.1, 0.25, 0)
+
+[node name="VehicleCamera" type="Node3D" parent="."]
+script = ExtResource("4_cam")
+
+[node name="SpringArm3D" type="SpringArm3D" parent="VehicleCamera"]
+collision_mask = 1
+spring_length = 6.2
+margin = 0.3
+
+[node name="Camera3D" type="Camera3D" parent="VehicleCamera/SpringArm3D"]
+fov = 66.0
+far = 450.0

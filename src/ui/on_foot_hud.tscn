@@ -1,0 +1,103 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://src/ui/on_foot_hud.gd" id="1_onfoot"]
+
+[sub_resource type="StyleBoxFlat" id="Style_btn"]
+bg_color = Color(0.08, 0.11, 0.14, 0.68)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.88, 0.72, 0.44, 0.75)
+corner_radius_top_left = 28
+corner_radius_top_right = 28
+corner_radius_bottom_right = 28
+corner_radius_bottom_left = 28
+
+[node name="OnFootHUD" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_onfoot")
+
+[node name="VirtualJoystick" type="VirtualJoystick" parent="."]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 28.0
+offset_top = -230.0
+offset_right = 258.0
+offset_bottom = -20.0
+grow_vertical = 0
+joystick_mode = 1
+joystick_size = 150.0
+tip_size = 62.0
+deadzone_ratio = 0.12
+action_left = &"move_left"
+action_right = &"move_right"
+action_up = &"move_forward"
+action_down = &"move_back"
+
+[node name="RightActions" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -280.0
+offset_top = -250.0
+offset_right = -24.0
+offset_bottom = -20.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="InteractButton" type="Button" parent="RightActions"]
+visible = false
+layout_mode = 1
+anchors_preset = 0
+offset_left = 40.0
+offset_top = 16.0
+offset_right = 240.0
+offset_bottom = 78.0
+focus_mode = 0
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("Style_btn")
+theme_override_styles/hover = SubResource("Style_btn")
+theme_override_styles/pressed = SubResource("Style_btn")
+text = "دخول السيارة"
+
+[node name="SprintButton" type="Button" parent="RightActions"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 24.0
+offset_top = 112.0
+offset_right = 122.0
+offset_bottom = 206.0
+focus_mode = 0
+toggle_mode = true
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("Style_btn")
+theme_override_styles/hover = SubResource("Style_btn")
+theme_override_styles/pressed = SubResource("Style_btn")
+text = "ركض"
+
+[node name="JumpButton" type="Button" parent="RightActions"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 142.0
+offset_top = 98.0
+offset_right = 244.0
+offset_bottom = 200.0
+focus_mode = 0
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("Style_btn")
+theme_override_styles/hover = SubResource("Style_btn")
+theme_override_styles/pressed = SubResource("Style_btn")
+text = "قفز"
