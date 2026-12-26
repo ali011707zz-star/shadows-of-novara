@@ -3,17 +3,17 @@ extends Node3D
 ## Multi-touch and mouse orbit camera pivot using SpringArm3D for wall collision avoidance.
 ## Reserves the right side of the screen for touch dragging so VirtualJoystick stays isolated.
 
-@export var touch_sensitivity: float = 0.0055
+@export var touch_sensitivity: float = 0.0062
 @export var mouse_sensitivity: float = 0.004
-@export var min_pitch_deg: float = -35.0
-@export var max_pitch_deg: float = 55.0
-@export var look_zone_start_ratio: float = 0.35
+@export var min_pitch_deg: float = -32.0
+@export var max_pitch_deg: float = 52.0
+@export var look_zone_start_ratio: float = 0.30
 
 @onready var spring_arm: SpringArm3D = $SpringArm3D
 @onready var camera: Camera3D = $SpringArm3D/Camera3D
 
 var _yaw: float = 0.0
-var _pitch: float = deg_to_rad(-16.0)
+var _pitch: float = deg_to_rad(-18.0)
 var _look_finger_index: int = -1
 var _mouse_dragging: bool = false
 var active: bool = true

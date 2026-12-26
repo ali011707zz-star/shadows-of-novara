@@ -2,13 +2,13 @@ class_name VehicleCamera
 extends Node3D
 ## Decoupled chase camera for vehicles. Uses top_level to stay level over bumps.
 
-@export var follow_height: float = 1.65
-@export var follow_distance: float = 6.2
-@export var base_fov: float = 66.0
-@export var max_fov: float = 80.0
-@export var position_smooth: float = 14.0
-@export var yaw_smooth: float = 5.5
-@export var pitch_deg: float = -12.0
+@export var follow_height: float = 1.75
+@export var follow_distance: float = 5.8
+@export var base_fov: float = 68.0
+@export var max_fov: float = 82.0
+@export var position_smooth: float = 15.0
+@export var yaw_smooth: float = 6.2
+@export var pitch_deg: float = -13.0
 
 @onready var spring_arm: SpringArm3D = $SpringArm3D
 @onready var camera: Camera3D = $SpringArm3D/Camera3D

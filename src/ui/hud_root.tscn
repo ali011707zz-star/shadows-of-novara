@@ -5,10 +5,10 @@
 [ext_resource type="PackedScene" path="res://src/ui/driving_hud.tscn" id="3_drive"]
 
 [sub_resource type="StyleBoxFlat" id="Style_pill"]
-bg_color = Color(0.06, 0.08, 0.11, 0.72)
-content_margin_left = 12.0
+bg_color = Color(0.06, 0.09, 0.12, 0.72)
+content_margin_left = 14.0
 content_margin_top = 6.0
-content_margin_right = 12.0
+content_margin_right = 14.0
 content_margin_bottom = 6.0
 corner_radius_top_left = 12
 corner_radius_top_right = 12
@@ -16,15 +16,15 @@ corner_radius_bottom_right = 12
 corner_radius_bottom_left = 12
 
 [sub_resource type="StyleBoxFlat" id="Style_reset"]
-bg_color = Color(0.16, 0.11, 0.09, 0.78)
+bg_color = Color(0.14, 0.11, 0.09, 0.78)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.9, 0.68, 0.38, 0.8)
-content_margin_left = 14.0
+border_color = Color(0.92, 0.72, 0.4, 0.85)
+content_margin_left = 16.0
 content_margin_top = 6.0
-content_margin_right = 14.0
+content_margin_right = 16.0
 content_margin_bottom = 6.0
 corner_radius_top_left = 12
 corner_radius_top_right = 12
@@ -35,16 +35,17 @@ corner_radius_bottom_left = 12
 script = ExtResource("1_root")
 
 [node name="SafeMargin" type="MarginContainer" parent="."]
+layout_direction = 2
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-theme_override_constants/margin_left = 12
-theme_override_constants/margin_top = 12
-theme_override_constants/margin_right = 12
-theme_override_constants/margin_bottom = 12
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 14
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 16
 
 [node name="OnFootHUD" parent="SafeMargin" instance=ExtResource("2_onfoot")]
 layout_mode = 2
@@ -54,6 +55,7 @@ layout_mode = 2
 
 [node name="TopBar" type="HBoxContainer" parent="SafeMargin"]
 layout_mode = 2
+layout_direction = 2
 size_flags_vertical = 0
 mouse_filter = 2
 theme_override_constants/separation = 10
@@ -65,7 +67,7 @@ theme_override_styles/panel = SubResource("Style_pill")
 
 [node name="StatsLabel" type="Label" parent="SafeMargin/TopBar/StatsPanel"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 15
 text = "60 FPS (16.6 ms)"
 
 [node name="ModePanel" type="PanelContainer" parent="SafeMargin/TopBar"]
@@ -75,7 +77,7 @@ theme_override_styles/panel = SubResource("Style_pill")
 
 [node name="ModeLabel" type="Label" parent="SafeMargin/TopBar/ModePanel"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 15
 text = "الوضع: مشي"
 
 [node name="Spacer" type="Control" parent="SafeMargin/TopBar"]
@@ -86,7 +88,7 @@ mouse_filter = 2
 [node name="ResetButton" type="Button" parent="SafeMargin/TopBar"]
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 15
 theme_override_styles/normal = SubResource("Style_reset")
 theme_override_styles/hover = SubResource("Style_reset")
 theme_override_styles/pressed = SubResource("Style_reset")

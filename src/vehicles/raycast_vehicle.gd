@@ -1,7 +1,7 @@
 class_name RaycastVehicle
 extends RigidBody3D
 ## Custom 4x RayCast3D vehicle built for stable 60Hz Jolt Physics on Android.
-## Does not use VehicleBody3D. Communicates enter/exit and telemetry via EventBus.
+## Drives the real Kenney Car Kit GLB wheel nodes directly for steering, spin, and travel.
 
 @export var config: VehicleConfig
 
@@ -10,19 +10,19 @@ extends RigidBody3D
 @onready var ray_rl: RayCast3D = $WheelRays/RayRL
 @onready var ray_rr: RayCast3D = $WheelRays/RayRR
 
-@onready var wheel_fl: Node3D = $WheelVisuals/WheelFL
-@onready var wheel_fr: Node3D = $WheelVisuals/WheelFR
-@onready var wheel_rl: Node3D = $WheelVisuals/WheelRL
-@onready var wheel_rr: Node3D = $WheelVisuals/WheelRR
-
+@onready var car_model: Node3D = $CarModel
+@onready var brake_light_l: MeshInstance3D = $BrakeLightL
+@onready var brake_light_r: MeshInstance3D = $BrakeLightR
 @onready var interactable: InteractableComponent = $InteractableComponent
 @onready var exit_left: Marker3D = $ExitLeft
 @onready var exit_right: Marker3D = $ExitRight
 @onready var vehicle_camera: VehicleCamera = $VehicleCamera
 
 var _rays: Array[RayCast3D] = []
-var _wheels: Array[Node3D] = []
+var _model_wheels: Array[Node3D] = []
+var _model_wheel_rest_y: PackedFloat32Array = PackedFloat32Array([0.3, 0.3, 0.3, 0.3])
 var _prev_compressions: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+var _brake_mat: StandardMaterial3D = null
 
 var _is_driven: bool = false
 var _steer_angle: float = 0.0
@@ -43,15 +43,36 @@ func _ready() -> void:
 	angular_damp = 0.65
 
 	_rays = [ray_fl, ray_fr, ray_rl, ray_rr]
-	_wheels = [wheel_fl, wheel_fr, wheel_rl, wheel_rr]
-	var max_ray_len: float = config.suspension_rest_dist + config.wheel_radius + 0.30
+	var max_ray_len: float = config.suspension_rest_dist + config.wheel_radius + 0.32
 	for ray: RayCast3D in _rays:
 		ray.target_position = Vector3(0.0, -max_ray_len, 0.0)
-		ray.collision_mask = 1 # World geometry only
+		ray.collision_mask = 1
 		ray.exclude_parent = true
+
+	_bind_model_wheels()
+	if brake_light_l != null and brake_light_l.material_override is StandardMaterial3D:
+		_brake_mat = (brake_light_l.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
+		brake_light_l.material_override = _brake_mat
+		if brake_light_r != null:
+			brake_light_r.material_override = _brake_mat
 
 	if interactable != null:
 		interactable.interacted.connect(_on_interacted)
+
+
+func _bind_model_wheels() -> void:
+	var wheel_names: Array[String] = [
+		"wheel-front-left",
+		"wheel-front-right",
+		"wheel-back-left",
+		"wheel-back-right",
+	]
+	_model_wheels.clear()
+	for i: int in range(wheel_names.size()):
+		var w: Node3D = car_model.find_child(wheel_names[i], true, false) as Node3D
+		_model_wheels.append(w)
+		if w != null:
+			_model_wheel_rest_y[i] = w.position.y
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -79,32 +100,33 @@ func _physics_process(delta: float) -> void:
 				steer_input = _touch_steer
 			handbrake_active = handbrake_active or _touch_handbrake
 	else:
-		# Parked car stays lightly braked so it does not roll away on gentle slopes.
 		handbrake_active = true
 
 	var forward_dir: Vector3 = -global_transform.basis.z
 	var forward_speed: float = linear_velocity.dot(forward_dir)
 	var speed_ratio: float = clampf(absf(forward_speed) / maxf(config.max_speed_kmh / 3.6, 1.0), 0.0, 1.0)
 	var steer_limit_rad: float = deg_to_rad(config.max_steer_deg) * lerpf(1.0, config.high_speed_steer_factor, speed_ratio)
-	_steer_angle = lerpf(_steer_angle, steer_input * steer_limit_rad, minf(config.steer_response * delta, 1.0))
+	# Faster centering when player releases steering arrow.
+	var steer_rate: float = config.steer_response * (1.35 if absf(steer_input) < 0.05 else 1.0)
+	_steer_angle = lerpf(_steer_angle, steer_input * steer_limit_rad, minf(steer_rate * delta, 1.0))
 
 	var compressions: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 	var rest_hit_dist: float = config.suspension_rest_dist + config.wheel_radius
 	var wheel_mass_share: float = mass * 0.25
+	var model_scale: float = maxf(absf(car_model.scale.y), 0.001)
 
 	for i: int in range(4):
 		var ray: RayCast3D = _rays[i]
-		var wheel_node: Node3D = _wheels[i]
 		var is_front: bool = i < 2
 		ray.force_raycast_update()
 
-		var visual_local_y: float = -config.suspension_rest_dist - 0.12
+		var comp_offset_m: float = -0.06
 		if ray.is_colliding():
 			var hit_point: Vector3 = ray.get_collision_point()
 			var hit_dist: float = ray.global_position.distance_to(hit_point)
 			var compression: float = clampf(rest_hit_dist - hit_dist, 0.0, 0.50)
 			compressions[i] = compression
-			visual_local_y = -(hit_dist - config.wheel_radius)
+			comp_offset_m = compression
 
 			var comp_vel: float = (compression - _prev_compressions[i]) / maxf(delta, 0.001)
 			var spring_f: float = maxf(compression * config.spring_strength + comp_vel * config.spring_damper, 0.0)
@@ -119,13 +141,11 @@ func _physics_process(delta: float) -> void:
 			var wheel_right: Vector3 = wheel_basis.x
 			var point_vel: Vector3 = linear_velocity + angular_velocity.cross(force_offset)
 
-			# Lateral tire friction (reduced on rear wheels while handbraking for drift).
 			var lat_vel: float = point_vel.dot(wheel_right)
 			var grip: float = config.front_grip if is_front else (config.rear_handbrake_grip if handbrake_active else config.rear_grip)
 			var lat_force_mag: float = clampf(-lat_vel * wheel_mass_share * grip, -config.max_lateral_force, config.max_lateral_force)
 			apply_force(wheel_right * lat_force_mag, force_offset)
 
-			# Longitudinal drive, braking, reverse, and rolling resistance.
 			var long_force_mag: float = _compute_wheel_longitudinal_force(
 				throttle_input,
 				handbrake_active,
@@ -136,22 +156,24 @@ func _physics_process(delta: float) -> void:
 			apply_force(wheel_forward * long_force_mag, force_offset)
 
 		_prev_compressions[i] = compressions[i]
-		wheel_node.position = Vector3(ray.position.x, ray.position.y + visual_local_y, ray.position.z)
-		wheel_node.rotation.y = _steer_angle if is_front else 0.0
+		if i < _model_wheels.size() and _model_wheels[i] != null:
+			var mw: Node3D = _model_wheels[i]
+			mw.position.y = _model_wheel_rest_y[i] + (comp_offset_m / model_scale)
+			mw.rotation.y = _steer_angle if is_front else 0.0
+			mw.rotation.x = _wheel_spin
 
 	_apply_anti_roll(compressions, 0, 1)
 	_apply_anti_roll(compressions, 2, 3)
 
-	# Simple aerodynamic drag keeping top speed crisp.
 	var speed_sq: float = linear_velocity.length_squared()
 	if speed_sq > 0.1:
 		apply_central_force(-linear_velocity * sqrt(speed_sq) * config.aero_drag)
 
 	_wheel_spin += (forward_speed / maxf(config.wheel_radius, 0.1)) * delta
-	for wheel_node: Node3D in _wheels:
-		var mesh_node: Node3D = wheel_node.get_node_or_null("Tire") as Node3D
-		if mesh_node != null:
-			mesh_node.rotation.x = -_wheel_spin
+
+	if _brake_mat != null:
+		var braking: bool = _is_driven and (throttle_input < -0.1 or handbrake_active)
+		_brake_mat.emission_energy_multiplier = 4.5 if braking else 0.9
 
 	if _is_driven:
 		EventBus.vehicle_telemetry_updated.emit(absf(forward_speed) * 3.6, forward_speed < -0.5, handbrake_active)
@@ -234,21 +256,21 @@ func _compute_wheel_longitudinal_force(
 	wheel_mass_share: float
 ) -> float:
 	if handbrake and not is_front:
-		return clampf(-wheel_fwd_speed * wheel_mass_share * 9.0, -config.brake_force * 0.35, config.brake_force * 0.35)
+		return clampf(-wheel_fwd_speed * wheel_mass_share * 9.5, -config.brake_force * 0.35, config.brake_force * 0.35)
 	if handbrake and not _is_driven:
-		return clampf(-wheel_fwd_speed * wheel_mass_share * 6.0, -config.brake_force * 0.2, config.brake_force * 0.2)
+		return clampf(-wheel_fwd_speed * wheel_mass_share * 6.5, -config.brake_force * 0.2, config.brake_force * 0.2)
 
 	var max_fwd_ms: float = config.max_speed_kmh / 3.6
 	var max_rev_ms: float = config.max_reverse_kmh / 3.6
 
 	if throttle > 0.01:
 		if wheel_fwd_speed < -0.5:
-			return config.brake_force * 0.25 * throttle
+			return config.brake_force * 0.28 * throttle
 		if wheel_fwd_speed < max_fwd_ms:
 			return config.engine_force * 0.25 * throttle
 	elif throttle < -0.01:
 		if wheel_fwd_speed > 0.5:
-			return config.brake_force * 0.25 * throttle
+			return config.brake_force * 0.28 * throttle
 		if absf(wheel_fwd_speed) < max_rev_ms:
 			return config.reverse_force * 0.25 * throttle
 

@@ -1,21 +1,58 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://src/ui/on_foot_hud.gd" id="1_onfoot"]
 
-[sub_resource type="StyleBoxFlat" id="Style_btn"]
-bg_color = Color(0.08, 0.11, 0.14, 0.68)
+[sub_resource type="StyleBoxFlat" id="Style_round"]
+bg_color = Color(0.06, 0.09, 0.13, 0.62)
 border_width_left = 2
 border_width_top = 2
 border_width_right = 2
 border_width_bottom = 2
-border_color = Color(0.88, 0.72, 0.44, 0.75)
-corner_radius_top_left = 28
-corner_radius_top_right = 28
-corner_radius_bottom_right = 28
-corner_radius_bottom_left = 28
+border_color = Color(0.92, 0.74, 0.42, 0.72)
+corner_radius_top_left = 56
+corner_radius_top_right = 56
+corner_radius_bottom_right = 56
+corner_radius_bottom_left = 56
+
+[sub_resource type="StyleBoxFlat" id="Style_round_pressed"]
+bg_color = Color(0.88, 0.62, 0.24, 0.58)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(1, 0.88, 0.6, 0.95)
+corner_radius_top_left = 56
+corner_radius_top_right = 56
+corner_radius_bottom_right = 56
+corner_radius_bottom_left = 56
+
+[sub_resource type="StyleBoxFlat" id="Style_interact"]
+bg_color = Color(0.11, 0.34, 0.4, 0.85)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.95, 0.79, 0.44, 0.92)
+corner_radius_top_left = 26
+corner_radius_top_right = 26
+corner_radius_bottom_right = 26
+corner_radius_bottom_left = 26
+
+[sub_resource type="StyleBoxFlat" id="Style_interact_pressed"]
+bg_color = Color(0.18, 0.48, 0.56, 0.92)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 0.9, 0.62, 1)
+corner_radius_top_left = 26
+corner_radius_top_right = 26
+corner_radius_bottom_right = 26
+corner_radius_bottom_left = 26
 
 [node name="OnFootHUD" type="Control"]
 layout_mode = 3
+layout_direction = 2
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -29,10 +66,10 @@ layout_mode = 1
 anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
-offset_left = 28.0
+offset_left = 10.0
 offset_top = -230.0
-offset_right = 258.0
-offset_bottom = -20.0
+offset_right = 240.0
+offset_bottom = -8.0
 grow_vertical = 0
 joystick_mode = 1
 joystick_size = 150.0
@@ -45,15 +82,16 @@ action_down = &"move_back"
 
 [node name="RightActions" type="Control" parent="."]
 layout_mode = 1
+layout_direction = 2
 anchors_preset = 3
 anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -280.0
-offset_top = -250.0
-offset_right = -24.0
-offset_bottom = -20.0
+offset_left = -250.0
+offset_top = -235.0
+offset_right = -6.0
+offset_bottom = -6.0
 grow_horizontal = 0
 grow_vertical = 0
 mouse_filter = 2
@@ -61,43 +99,42 @@ mouse_filter = 2
 [node name="InteractButton" type="Button" parent="RightActions"]
 visible = false
 layout_mode = 1
-anchors_preset = 0
-offset_left = 40.0
-offset_top = 16.0
-offset_right = 240.0
-offset_bottom = 78.0
+offset_left = 24.0
+offset_top = 8.0
+offset_right = 228.0
+offset_bottom = 66.0
 focus_mode = 0
-theme_override_font_sizes/font_size = 20
-theme_override_styles/normal = SubResource("Style_btn")
-theme_override_styles/hover = SubResource("Style_btn")
-theme_override_styles/pressed = SubResource("Style_btn")
+theme_override_font_sizes/font_size = 19
+theme_override_styles/normal = SubResource("Style_interact")
+theme_override_styles/hover = SubResource("Style_interact")
+theme_override_styles/pressed = SubResource("Style_interact_pressed")
 text = "دخول السيارة"
 
 [node name="SprintButton" type="Button" parent="RightActions"]
 layout_mode = 1
-anchors_preset = 0
-offset_left = 24.0
-offset_top = 112.0
-offset_right = 122.0
-offset_bottom = 206.0
+offset_left = 14.0
+offset_top = 122.0
+offset_right = 104.0
+offset_bottom = 212.0
 focus_mode = 0
 toggle_mode = true
 theme_override_font_sizes/font_size = 18
-theme_override_styles/normal = SubResource("Style_btn")
-theme_override_styles/hover = SubResource("Style_btn")
-theme_override_styles/pressed = SubResource("Style_btn")
-text = "ركض"
+theme_override_styles/normal = SubResource("Style_round")
+theme_override_styles/hover = SubResource("Style_round")
+theme_override_styles/pressed = SubResource("Style_round_pressed")
+text = "»
+ركض"
 
 [node name="JumpButton" type="Button" parent="RightActions"]
 layout_mode = 1
-anchors_preset = 0
-offset_left = 142.0
+offset_left = 126.0
 offset_top = 98.0
-offset_right = 244.0
-offset_bottom = 200.0
+offset_right = 232.0
+offset_bottom = 204.0
 focus_mode = 0
-theme_override_font_sizes/font_size = 18
-theme_override_styles/normal = SubResource("Style_btn")
-theme_override_styles/hover = SubResource("Style_btn")
-theme_override_styles/pressed = SubResource("Style_btn")
-text = "قفز"
+theme_override_font_sizes/font_size = 19
+theme_override_styles/normal = SubResource("Style_round")
+theme_override_styles/hover = SubResource("Style_round")
+theme_override_styles/pressed = SubResource("Style_round_pressed")
+text = "↑
+قفز"
