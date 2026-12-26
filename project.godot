@@ -6,8 +6,8 @@ config_version=5
 [application]
 
 config/name="Shadows of Novara"
-config/description="3D Open-World Action-Adventure Prototype (v0.5.0)"
-config/version="0.5.0"
+config/description="3D Open-World Action-Adventure Prototype (v0.6.0)"
+config/version="0.6.0"
 run/main_scene="res://src/world/test_arena.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 
@@ -92,5 +92,5 @@ renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="mobile"
 rendering_device/fallback_to_opengl3=true
 textures/vram_compression/import_etc2_astc=true
-lights_and_shadows/directional_shadow/size.mobile=2048
-anti_aliasing/quality/screen_space_aa=1
+lights_and_shadows/directional_shadow/size.mobile=1024
+anti_aliasing/quality/screen_space_aa=0

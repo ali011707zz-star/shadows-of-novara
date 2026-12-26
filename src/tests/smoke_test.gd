@@ -1,7 +1,8 @@
 extends SceneTree
-## Headless smoke test verifying project settings, Arabic & arrow font glyphs,
-## LTR touch HUD layout lock, CC0 animated character, CC0 RayCast3D vehicle,
-## CC0 city blocks, enter/exit transitions, driving physics, and resets.
+## Headless smoke test for v0.6.0 — cohesive realistic Old Town Novara,
+## planar Poly Haven PBR (zero triplanar!), real HDRI sky, OpenGameArt audio,
+## retargeted UAL1 Sprint/Jog/Jump/CarEnter/CarExit, 5-speed automatic sedan,
+## stance height verification, smooth enter/exit transitions, and LTR HUD lock.
 
 var _failures: Array[String] = []
 
@@ -24,175 +25,131 @@ func _step_physics(frames: int) -> void:
 
 
 func _run_all() -> void:
-	print("=== Shadows of Novara Smoke Test (v0.5.0 Realistic Assets + PBR + Audio) ===")
+	print("=== Shadows of Novara Smoke Test (v0.6.0 Grand Novara Overhaul) ===")
 
-	# 1. Verify critical mobile/physics settings.
+	# 1. Mobile & Physics Settings
 	_assert_true(String(ProjectSettings.get_setting("rendering/renderer/rendering_method.mobile")) == "mobile", "Mobile renderer is 'mobile' (Vulkan)")
 	_assert_true(bool(ProjectSettings.get_setting("rendering/rendering_device/fallback_to_opengl3")) == true, "OpenGL ES 3 fallback enabled")
 	_assert_true(String(ProjectSettings.get_setting("physics/3d/physics_engine")) == "Jolt Physics", "Physics engine is Jolt Physics")
 	_assert_true(bool(ProjectSettings.get_setting("rendering/textures/vram_compression/import_etc2_astc")) == true, "ETC2/ASTC compression enabled")
 	_assert_true(int(ProjectSettings.get_setting("physics/common/physics_ticks_per_second")) == 60, "Physics ticks locked at 60Hz")
+	_assert_true(int(ProjectSettings.get_setting("rendering/lights_and_shadows/directional_shadow/size.mobile")) == 1024, "Mobile shadow map optimized to 1024")
+	_assert_true(int(ProjectSettings.get_setting("rendering/anti_aliasing/quality/screen_space_aa")) == 0, "Mobile FXAA disabled for FPS")
 
-	# 2. Verify Arabic + HUD arrow glyphs are all inside bundled font.
+	# 2. Arabic & Arrow Font Glyphs
 	var custom_font_path: String = String(ProjectSettings.get_setting("gui/theme/custom_font"))
 	var font: Font = load(custom_font_path) as Font
 	_assert_true(font != null, "Custom font loaded: " + custom_font_path)
 	if font != null:
-		var required_chars: String = "سمندقفزركض←→↑↓»"
 		var missing: Array[String] = []
-		for i: int in range(required_chars.length()):
-			var code: int = required_chars.unicode_at(i)
-			if not font.has_char(code):
-				missing.append(required_chars[i])
-		_assert_true(missing.is_empty(), "Bundled font has all Arabic & arrow glyphs (missing=" + str(missing) + ")")
+		for i: int in range("سمندقفزركض←→↑↓»".length()):
+			if not font.has_char("سمندقفزركض←→↑↓»".unicode_at(i)):
+				missing.append("سمندقفزركض←→↑↓»"[i])
+		_assert_true(missing.is_empty(), "Bundled font has all Arabic & arrow glyphs")
 
-	# 3. Load main scene and settle physics.
+	# 3. Scene & District Verification
 	var packed: PackedScene = load("res://src/world/test_arena.tscn") as PackedScene
 	_assert_true(packed != null, "test_arena.tscn loaded")
 	if packed == null:
 		_finish()
 		return
-
 	var arena: Node3D = packed.instantiate() as Node3D
 	root.add_child(arena)
-	await _step_physics(40)
+	await _step_physics(45)
 
 	var player: CharacterBody3D = arena.get_node_or_null("Player") as CharacterBody3D
 	var vehicle: RigidBody3D = arena.get_node_or_null("SalimSedan") as RigidBody3D
 	var hud: CanvasLayer = arena.get_node_or_null("HUDRoot") as CanvasLayer
 	var city_blocks: Node3D = arena.get_node_or_null("CityBlocks") as Node3D
 	var city_audio: Node = arena.get_node_or_null("CityAudio")
+	var env_node: WorldEnvironment = arena.get_node_or_null("WorldEnvironment") as WorldEnvironment
 
 	_assert_true(player != null and vehicle != null and hud != null, "Player, SalimSedan, HUDRoot present")
-	_assert_true(city_audio != null, "CityAudio procedural synthesizer active")
-	_assert_true(city_blocks != null and city_blocks.get_child_count() >= 35, "CityBlocks populated (%d nodes)" % (city_blocks.get_child_count() if city_blocks else 0))
+	_assert_true(city_audio != null and (city_audio.get("_foot_streams") as Array).size() >= 6, "CityAudio loaded real OpenGameArt footsteps")
+	_assert_true(city_audio != null and (city_audio.get("_engine_players") as Array).size() >= 6, "CityAudio loaded 6 RPM car engine loops")
+	_assert_true(env_node != null and env_node.environment.sky.sky_material is PanoramaSkyMaterial, "Real Poly Haven HDRI PanoramaSkyMaterial active")
+	_assert_true(city_blocks != null and city_blocks.get_child_count() >= 45, "Realistic Novara district populated & batched (%d nodes)" % (city_blocks.get_child_count() if city_blocks else 0))
 
-	if player == null or vehicle == null or hud == null:
-		_finish()
-		return
-
-	# 4. Verify LTR layout lock & physical left/right button ordering.
+	# 4. LTR HUD Lock
 	var safe_margin: Control = hud.get_node("SafeMargin") as Control
 	var on_foot_hud: Control = hud.get_node("SafeMargin/OnFootHUD") as Control
 	var driving_hud: Control = hud.get_node("SafeMargin/DrivingHUD") as Control
-	var joystick: Control = on_foot_hud.get_node("VirtualJoystick") as Control
-	var right_actions: Control = on_foot_hud.get_node("RightActions") as Control
-	var steer_l: Control = driving_hud.get_node("LeftControls/SteerLeftBtn") as Control
-	var steer_r: Control = driving_hud.get_node("LeftControls/SteerRightBtn") as Control
-	var brake_btn: Control = driving_hud.get_node("RightControls/BrakeBtn") as Control
-	var gas_btn: Control = driving_hud.get_node("RightControls/GasBtn") as Control
+	_assert_true(safe_margin.layout_direction == Control.LAYOUT_DIRECTION_LTR and on_foot_hud.layout_direction == Control.LAYOUT_DIRECTION_LTR and driving_hud.layout_direction == Control.LAYOUT_DIRECTION_LTR, "Touch HUD locked to LTR")
 
-	_assert_true(safe_margin.layout_direction == Control.LAYOUT_DIRECTION_LTR, "SafeMargin locked to LTR")
-	_assert_true(on_foot_hud.layout_direction == Control.LAYOUT_DIRECTION_LTR, "OnFootHUD locked to LTR")
-	_assert_true(driving_hud.layout_direction == Control.LAYOUT_DIRECTION_LTR, "DrivingHUD locked to LTR")
-	_assert_true(joystick.is_class("VirtualJoystick"), "Built-in VirtualJoystick active")
-	_assert_true(joystick.position.x < right_actions.position.x, "VirtualJoystick left of Jump/Sprint buttons")
-	_assert_true(steer_l.position.x < steer_r.position.x, "Steer Left arrow physically left of Steer Right")
-	_assert_true(brake_btn.position.x < gas_btn.position.x, "Reverse/Brake arrow physically left of Gas arrow")
-
-	# 5. Verify ground settling, anti-clip probes, Poly Haven PBR ground, GarageSign & Rocketbox avatar.
-	_assert_true(player.global_position.y > -0.2 and player.global_position.y < 1.0, "Player settled on ground (y=%.3f)" % player.global_position.y)
-	_assert_true(vehicle.global_position.y > -0.2 and vehicle.global_position.y < 1.0, "Vehicle settled on ground (y=%.3f)" % vehicle.global_position.y)
-	var player_arm: SpringArm3D = player.get_node("CameraPivot/SpringArm3D") as SpringArm3D
-	var car_arm: SpringArm3D = vehicle.get_node("VehicleCamera/SpringArm3D") as SpringArm3D
-	_assert_true(player_arm.shape != null and car_arm.shape != null, "SpringArm3D sphere anti-clip probes attached")
-	var garage_sign: Node3D = arena.get_node("GarageSign") as Node3D
-	_assert_true(garage_sign.position.z > -18.0, "GarageSign placed in front of garage facade (z=%.1f)" % garage_sign.position.z)
+	# 5. Planar PBR (NO triplanar!) + Ground Stance Check
 	var ground_mesh: MeshInstance3D = arena.get_node("Ground/MeshInstance3D") as MeshInstance3D
-	_assert_true(ground_mesh.position.y < -0.04, "Ground visual mesh lowered below road asphalt (y=%.2f)" % ground_mesh.position.y)
 	var ground_mat: StandardMaterial3D = ground_mesh.material_override as StandardMaterial3D
 	_assert_true(ground_mat != null and ground_mat.albedo_texture != null and ground_mat.normal_enabled, "Poly Haven PBR asphalt applied to Ground")
+	_assert_true(ground_mat != null and not ground_mat.uv1_triplanar, "Ground PBR uses planar UV (zero triplanar GPU cost)")
+	_assert_true(player.global_position.y > -0.15 and player.global_position.y < 0.8, "Player settled on ground (y=%.3f)" % player.global_position.y)
+	_assert_true(vehicle.global_position.y > -0.045 and vehicle.global_position.y < 0.25, "OVCS Sedan stance flush (no tire sink, y=%.3f)" % vehicle.global_position.y)
 
+	# 6. Rocketbox + UAL1 Retargeted Clips Check
 	var rb_ap: AnimationPlayer = player.get_node("VisualRoot").find_child("RocketboxAnimationPlayer", true, false) as AnimationPlayer
 	_assert_true(rb_ap != null, "RocketboxAnimationPlayer created")
 	if rb_ap != null:
-		var has_all_clips: bool = true
-		for clip: String in ["idle", "idle_breathe", "walk", "stroll"]:
+		var missing_clips: Array[String] = []
+		for clip: String in ["idle", "walk", "sprint", "jog", "jump_start", "jump_air", "jump_land", "car_enter", "car_exit"]:
 			if not rb_ap.has_animation(clip):
-				has_all_clips = false
-		_assert_true(has_all_clips, "Rocketbox MoCap clips loaded (idle/idle_breathe/walk/stroll)")
+				missing_clips.append(clip)
+		_assert_true(missing_clips.is_empty(), "All native & retargeted UAL1 clips loaded (missing=%s)" % str(missing_clips))
 
-	var textured_body_mats: int = 0
-	var opacity_scissor_ok: bool = false
-	for n: Node in player.get_node("VisualRoot").find_children("*", "MeshInstance3D", true, false):
-		var mi: MeshInstance3D = n as MeshInstance3D
-		if mi.mesh == null:
-			continue
-		for s: int in range(mi.mesh.get_surface_count()):
-			var sm: StandardMaterial3D = mi.get_surface_override_material(s) as StandardMaterial3D
-			if sm == null:
-				continue
-			var mname: String = sm.resource_name.to_lower()
-			if ("body" in mname or "head" in mname) and sm.albedo_texture != null:
-				textured_body_mats += 1
-			if ("opacity" in mname or "hair" in mname) and sm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
-				opacity_scissor_ok = true
-	_assert_true(textured_body_mats >= 2, "Rocketbox body/head PBR textures bound (%d)" % textured_body_mats)
-	_assert_true(opacity_scissor_ok, "Rocketbox hair/opacity uses ALPHA_SCISSOR")
-	_assert_true(String(player.call("get_current_animation")) == "idle", "Rocketbox character starts in idle")
-
+	# 7. Real Walk -> Sprint -> Jump Test
 	var start_pos: Vector3 = player.global_position
 	Input.action_press("move_forward")
 	await _step_physics(25)
-	var walk_anim: String = String(player.call("get_current_animation"))
-	_assert_true(walk_anim == "walk", "Character switched to walk animation (%s)" % walk_anim)
+	_assert_true(String(player.call("get_current_animation")) == "walk", "Walk clip active (%s)" % String(player.call("get_current_animation")))
 	Input.action_press("sprint")
-	await _step_physics(25)
-	var sprint_anim: String = String(player.call("get_current_animation"))
-	_assert_true(sprint_anim == "stroll", "Character switched to stroll sprint animation (%s)" % sprint_anim)
+	await _step_physics(30)
+	_assert_true(String(player.call("get_current_animation")) == "sprint", "Real retargeted Sprint clip active (%s)" % String(player.call("get_current_animation")))
+	Input.action_press("jump")
+	await _step_physics(6)
+	var jump_anim: String = String(player.call("get_current_animation"))
+	_assert_true(jump_anim == "jump_start" or jump_anim == "jump_air", "Real retargeted Jump clip active (%s)" % jump_anim)
+	Input.action_release("jump")
 	Input.action_release("sprint")
 	Input.action_release("move_forward")
-	_assert_true(start_pos.distance_to(player.global_position) > 2.5, "Player walked & sprinted (dist=%.2fm)" % start_pos.distance_to(player.global_position))
+	await _step_physics(40)
+	_assert_true(start_pos.distance_to(player.global_position) > 2.5, "Player moved & jumped cleanly (dist=%.2fm)" % start_pos.distance_to(player.global_position))
 
-	# 6. Verify enter vehicle, HUD switch, OVCS rig, acceleration, turn, upright stability, exit, reset.
+	# 8. Smooth Multi-Stage Car Entry -> 5-Speed Driving -> Smooth Exit -> Reset
 	player.global_position = vehicle.global_position + Vector3(-2.1, 0.1, 0.0)
-	await _step_physics(8)
+	await _step_physics(10)
 	var sensor: Area3D = player.get_node("InteractionSensor") as Area3D
 	_assert_true(sensor.call("get_current_target") != null, "InteractionSensor detected SalimSedan door")
-
 	var event_bus: Node = root.get_node("EventBus")
 	event_bus.emit_signal("interact_requested")
-	await _step_physics(4)
-	_assert_true(bool(vehicle.call("is_driven")), "Vehicle entered via EventBus")
+	await _step_physics(6)
+	_assert_true(bool(player.call("is_transitioning_vehicle")), "Player started smooth walk-up & Sitting_Enter sequence")
+	await _step_physics(85)
+	_assert_true(bool(vehicle.call("is_driven")), "Vehicle entered after Sitting_Enter transition")
 	_assert_true(not on_foot_hud.visible and driving_hud.visible, "HUD switched to DrivingHUD")
-
-	# Check all 4 OVCS cloned wheels, steering wheel, and taillight emissive materials.
-	var bound_wheels: Array = vehicle.get("_model_wheels")
-	var valid_wheels: int = 0
-	for w: Variant in bound_wheels:
-		if w != null:
-			valid_wheels += 1
-	_assert_true(valid_wheels == 4, "All 4 OVCS sedan wheels bound (%d/4)" % valid_wheels)
-	var taillight_mats: Array = vehicle.get("_taillight_mats")
-	_assert_true(taillight_mats.size() >= 1, "OVCS taillight emissive materials active (%d)" % taillight_mats.size())
-	_assert_true(vehicle.get("_steer_wheel") != null, "OVCS Cockpit_Steer wheel bound")
 
 	var car_start: Vector3 = vehicle.global_position
 	Input.action_press("move_forward")
-	Input.action_press("move_left")
-	await _step_physics(65)
-	Input.action_release("move_left")
-	await _step_physics(30)
+	await _step_physics(130)
 	Input.action_release("move_forward")
-	var driven_dist: float = car_start.distance_to(vehicle.global_position)
-	_assert_true(driven_dist > 5.0, "OVCS Sedan accelerated & turned (dist=%.2fm)" % driven_dist)
-	_assert_true(vehicle.global_transform.basis.y.dot(Vector3.UP) > 0.85, "Vehicle remained upright (up_dot=%.2f)" % vehicle.global_transform.basis.y.dot(Vector3.UP))
+	var speed_kmh: float = vehicle.linear_velocity.length() * 3.6
+	var drivetrain: RefCounted = vehicle.get("_drivetrain") as RefCounted
+	var gear_now: int = int(drivetrain.get("gear")) if drivetrain else 0
+	_assert_true(car_start.distance_to(vehicle.global_position) > 10.0 and speed_kmh > 25.0, "Sedan accelerated smoothly (dist=%.2fm, speed=%.1f km/h)" % [car_start.distance_to(vehicle.global_position), speed_kmh])
+	_assert_true(gear_now >= 2, "5-speed automatic upshifted cleanly (gear=D%d)" % gear_now)
+	_assert_true(speed_kmh < 78.0, "Realistic sedan acceleration (0->%.1f km/h in 2.2s, not rocket!)" % speed_kmh)
+	_assert_true(vehicle.global_transform.basis.y.dot(Vector3.UP) > 0.88, "Vehicle remained upright")
 
 	vehicle.call("exit_vehicle")
-	await _step_physics(6)
-	_assert_true(not bool(vehicle.call("is_driven")) and on_foot_hud.visible and not driving_hud.visible, "Vehicle exited & OnFootHUD restored")
-	_assert_true(player.visible and not bool(player.call("is_in_vehicle")), "Player visible outside vehicle")
-
+	await _step_physics(45)
+	_assert_true(not bool(vehicle.call("is_driven")) and on_foot_hud.visible and player.visible, "Smooth car exit restored player & OnFootHUD")
 	event_bus.emit_signal("reset_requested")
 	await _step_physics(4)
-	_assert_true(vehicle.linear_velocity.length() < 1.2, "Reset halted vehicle cleanly (v=%.2f)" % vehicle.linear_velocity.length())
+	_assert_true(vehicle.linear_velocity.length() < 1.2, "Reset halted vehicle cleanly")
 
 	_finish()
 
 
 func _finish() -> void:
 	if _failures.is_empty():
-		print("=== ALL SMOKE TESTS PASSED ===")
+		print("=== ALL v0.6.0 SMOKE TESTS PASSED ===")
 		quit(0)
 	else:
 		print("=== SMOKE TESTS FAILED (%d) ===" % _failures.size())

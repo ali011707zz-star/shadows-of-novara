@@ -4,7 +4,7 @@ extends RefCounted
 ## from the matching node-hierarchy GLB clips (MIT License, Copyright (c) 2020 Microsoft).
 
 const ANIM_SOURCE_PATH: String = "res://src/assets/mit/rocketbox/rb_anims_male.glb"
-const CLIPS_TO_LOAD: Array[String] = ["idle", "idle_breathe", "walk", "stroll"]
+const CLIPS_TO_LOAD: Array[String] = ["idle", "idle_breathe", "walk", "walk_start", "walk_stop", "stroll", "sit_chair_idle"]
 
 
 ## Attaches a retargeted AnimationPlayer onto a Rocketbox avatar root and fixes hair alpha.
@@ -39,9 +39,14 @@ static func setup_avatar(avatar_root: Node3D) -> AnimationPlayer:
 			continue
 		var src_anim: Animation = src_ap.get_animation(clip_name)
 		var dst_anim: Animation = _convert_clip_in_place(src_anim, sk, bip_inv, bip_rot_inv)
+		if clip_name == "walk_start" or clip_name == "walk_stop":
+			dst_anim.loop_mode = Animation.LOOP_NONE
 		lib.add_animation(clip_name, dst_anim)
 
 	src_root.free()
+
+	# Add genuine Sprint, Jog, Jump, and Car Enter/Exit clips retargeted from Quaternius UAL1 (CC0).
+	UalRetargeter.add_retargeted_clips(avatar_root, bip, sk, lib)
 
 	var ap: AnimationPlayer = AnimationPlayer.new()
 	ap.name = "RocketboxAnimationPlayer"

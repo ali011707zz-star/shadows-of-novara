@@ -10,5 +10,8 @@ signal player_entered_vehicle(vehicle: Node3D)
 signal player_exited_vehicle(vehicle: Node3D)
 
 signal vehicle_telemetry_updated(speed_kmh: float, is_reversing: bool, is_handbraking: bool)
+signal vehicle_drivetrain_updated(rpm_norm: float, gear: int, slip_ratio: float)
+signal vehicle_door_sfx()
+signal vehicle_engine_start_sfx()
 signal game_mode_changed(new_mode: int)
 signal reset_requested()

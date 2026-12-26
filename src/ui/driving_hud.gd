@@ -18,6 +18,9 @@ var _brake_held: bool = false
 var _handbrake_held: bool = false
 
 
+var _current_gear: int = 1
+
+
 func _ready() -> void:
 	steer_left_btn.button_down.connect(func() -> void: _left_held = true)
 	steer_left_btn.button_up.connect(func() -> void: _left_held = false)
@@ -32,6 +35,7 @@ func _ready() -> void:
 	exit_btn.pressed.connect(_on_exit_pressed)
 
 	EventBus.vehicle_telemetry_updated.connect(_on_telemetry_updated)
+	EventBus.vehicle_drivetrain_updated.connect(_on_drivetrain_updated)
 	visibility_changed.connect(_on_visibility_changed)
 
 
@@ -47,8 +51,12 @@ func _physics_process(_delta: float) -> void:
 
 
 func _on_telemetry_updated(speed_kmh: float, is_reversing: bool, _is_handbraking: bool) -> void:
-	var gear: String = "R" if is_reversing else "D"
-	speed_label.text = "%d كم/س  [%s]" % [roundi(speed_kmh), gear]
+	var gear_text: String = "R" if (is_reversing or _current_gear < 0) else ("N" if _current_gear == 0 else "D%d" % _current_gear)
+	speed_label.text = "%d كم/س  [%s]" % [roundi(speed_kmh), gear_text]
+
+
+func _on_drivetrain_updated(_rpm_norm: float, gear: int, _slip_ratio: float) -> void:
+	_current_gear = gear
 
 
 func _on_exit_pressed() -> void:
