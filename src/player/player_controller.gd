@@ -136,6 +136,8 @@ func start_vehicle_entry(vehicle: Node3D) -> void:
 	if _state != ActionState.ON_FOOT or vehicle == null:
 		return
 	_target_car = vehicle
+	if vehicle.has_method("stop_ai_for_boarding"):
+		vehicle.call("stop_ai_for_boarding")
 	if vehicle.has_method("get_nearest_door_info"):
 		var info: Dictionary = vehicle.call("get_nearest_door_info", global_position)
 		_entry_is_left = bool(info["is_left"])
@@ -173,7 +175,10 @@ func _tick_in_vehicle() -> void:
 	global_transform = Transform3D(_target_car.global_transform.basis, seat_pos)
 	visual_root.position = Vector3.ZERO
 	visual_root.rotation = Vector3.ZERO
-	visible = true
+	var show_driver: bool = true
+	if _target_car.has_method("has_visible_interior"):
+		show_driver = bool(_target_car.call("has_visible_interior"))
+	visible = show_driver
 	_play_animation("driving", 0.14, 1.0)
 
 
@@ -415,7 +420,10 @@ func _on_entered_vehicle(vehicle: Node3D) -> void:
 	_target_car = vehicle
 	_sprint_override = false
 	velocity = Vector3.ZERO
-	visible = true
+	var show_driver: bool = true
+	if vehicle != null and vehicle.has_method("has_visible_interior"):
+		show_driver = bool(vehicle.call("has_visible_interior"))
+	visible = show_driver
 	visual_root.position = Vector3.ZERO
 	visual_root.rotation = Vector3.ZERO
 	collision_shape.set_deferred("disabled", true)

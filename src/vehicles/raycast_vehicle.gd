@@ -1,11 +1,11 @@
 class_name RaycastVehicle
 extends RigidBody3D
-## Custom 4x RayCast3D vehicle with GEVP-inspired suspension & stability:
-## - Integrated per-axle anti-roll inside spring force (all 4 wheels stay planted in hard corners!)
-## - Controlled roll-center lateral grip + damped sprung-mass body lean & brake-dive
-## - Progressive 5-speed hatchback acceleration, Ackermann steering & real hinged doors.
+## Universal 4x RayCast3D vehicle supporting all 5 Novara archetypes (hatch, sedan, police, muscle, taxi)
+## plus seamless Player or Traffic AI driving control with GEVP-inspired suspension & stability.
 
 @export var config: VehicleConfig
+@export var archetype: String = "hatch"
+@export var paint_color: Color = Color(0.11, 0.17, 0.25)
 
 const MAX_DOOR_ANGLE_RAD: float = deg_to_rad(64.0)
 const ROLL_CENTER_HEIGHT: float = 0.14
@@ -23,11 +23,15 @@ const VISUAL_MAX_PITCH_DEG: float = 1.8
 
 var _rays: Array[RayCast3D] = []
 var _model_wheels: Array[Node3D] = []
+var _wheel_spin_axis: String = "z"
 var _door_fl: Node3D = null
 var _door_fr: Node3D = null
 var _steer_wheel: Node3D = null
 var _taillight_mats: Array[StandardMaterial3D] = []
 var _headlight_mats: Array[StandardMaterial3D] = []
+var _police_red_mat: StandardMaterial3D = null
+var _police_blue_mat: StandardMaterial3D = null
+var _siren_phase: float = 0.0
 var _prev_compressions: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 var _drivetrain: VehicleDrivetrain = VehicleDrivetrain.new()
 var _wheelbase: float = 2.68
@@ -41,6 +45,10 @@ var _door_fr_target: float = 0.0
 var _door_fl_cur: float = 0.0
 var _door_fr_cur: float = 0.0
 var _is_driven: bool = false
+var _ai_active: bool = false
+var _ai_throttle: float = 0.0
+var _ai_steer: float = 0.0
+var _ai_handbrake: bool = false
 var _steer_input_sm: float = 0.0
 var _steer_angle: float = 0.0
 var _steer_left_rad: float = 0.0
@@ -54,14 +62,13 @@ var _has_touch_override: bool = false
 
 
 func _ready() -> void:
-	if config == null:
-		config = VehicleConfig.new()
+	if config == null or archetype != "hatch":
+		config = VehicleCatalog.create_config(archetype)
 	mass = config.mass_kg
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = config.center_of_mass
 	linear_damp = 0.02
 	angular_damp = 0.85
-	_car_model_base_basis = car_model.transform.basis
 	_rays = [ray_fl, ray_fr, ray_rl, ray_rr]
 	_wheelbase = maxf(absf(ray_fl.position.z - ray_rl.position.z), 1.8)
 	_half_track = maxf(absf(ray_fr.position.x - ray_fl.position.x) * 0.5, 0.6)
@@ -70,15 +77,60 @@ func _ready() -> void:
 		ray.target_position = Vector3(0.0, -max_ray_len, 0.0)
 		ray.collision_mask = 1
 		ray.exclude_parent = true
-	var vis: Dictionary = HatchVisuals.setup(car_model, wheel_visuals_root, _rays, config.wheel_radius)
+	var vis: Dictionary = HatchVisuals.setup(car_model, wheel_visuals_root, _rays, config.wheel_radius, archetype, paint_color)
+	car_model = vis["car_model"] as Node3D
+	_car_model_base_basis = car_model.transform.basis
 	_door_fl = vis["door_fl"] as Node3D
 	_door_fr = vis["door_fr"] as Node3D
 	_steer_wheel = vis["steer_wheel"] as Node3D
 	_model_wheels = vis["model_wheels"] as Array[Node3D]
+	_wheel_spin_axis = String(vis["wheel_spin_axis"])
 	_taillight_mats = vis["taillight_mats"] as Array[StandardMaterial3D]
 	_headlight_mats = vis["headlight_mats"] as Array[StandardMaterial3D]
+	_police_red_mat = vis["police_red_mat"] as StandardMaterial3D
+	_police_blue_mat = vis["police_blue_mat"] as StandardMaterial3D
 	if interactable != null:
+		interactable.prompt_label = VehicleCatalog.get_prompt_label(archetype)
 		interactable.interacted.connect(_on_interacted)
+
+
+func configure_vehicle(new_archetype: String, new_color: Color = Color(0.11, 0.17, 0.25)) -> void:
+	archetype = new_archetype
+	paint_color = new_color
+	config = VehicleCatalog.create_config(archetype)
+
+
+func has_visible_interior() -> bool:
+	return VehicleCatalog.has_visible_interior(archetype)
+
+
+func set_ai_enabled(enabled: bool) -> void:
+	_ai_active = enabled
+	if not enabled:
+		_ai_throttle = 0.0
+		_ai_steer = 0.0
+		_ai_handbrake = false
+
+
+func is_ai_controlled() -> bool:
+	return _ai_active and not _is_driven
+
+
+func set_ai_controls(throttle: float, steer: float, handbrake: bool) -> void:
+	_ai_throttle = clampf(throttle, -1.0, 1.0)
+	_ai_steer = clampf(steer, -1.0, 1.0)
+	_ai_handbrake = handbrake
+
+
+## Stops AI traffic cleanly when the player presses Enter Car so boarding is smooth.
+func stop_ai_for_boarding() -> void:
+	if _ai_active:
+		_ai_active = false
+		_ai_throttle = 0.0
+		_ai_steer = 0.0
+		_ai_handbrake = true
+		linear_velocity *= 0.15
+		angular_velocity *= 0.20
 
 
 func set_door_open(is_left: bool, open_amount: float) -> void:
@@ -133,6 +185,7 @@ func _physics_process(delta: float) -> void:
 	var raw_throttle: float = 0.0
 	var raw_steer: float = 0.0
 	var handbrake_active: bool = false
+	var engine_active: bool = _is_driven or _ai_active
 	if _is_driven:
 		raw_throttle = Input.get_axis("move_back", "move_forward")
 		raw_steer = Input.get_axis("move_right", "move_left")
@@ -144,6 +197,10 @@ func _physics_process(delta: float) -> void:
 				raw_steer = _touch_steer
 			if _touch_handbrake:
 				handbrake_active = true
+	elif _ai_active:
+		raw_throttle = _ai_throttle
+		raw_steer = _ai_steer
+		handbrake_active = _ai_handbrake
 	else:
 		handbrake_active = true
 
@@ -154,9 +211,8 @@ func _physics_process(delta: float) -> void:
 	var up_dir: Vector3 = global_transform.basis.y
 	var forward_speed: float = linear_velocity.dot(forward_dir)
 	var speed_kmh: float = absf(forward_speed) * 3.6
-	var torque_mul: float = _drivetrain.update(delta, forward_speed, _smoothed_throttle, _is_driven)
+	var torque_mul: float = _drivetrain.update(delta, forward_speed, _smoothed_throttle, engine_active)
 
-	# GEVP-inspired speed-sensitive steering with faster return-to-center (countersteer).
 	var speed_decay: float = maxf(1.0 / (1.0 + pow(speed_kmh / 52.0, 1.45)), config.high_speed_steer_factor)
 	var is_returning: bool = absf(raw_steer) < 0.05 or (signf(raw_steer) != signf(_steer_input_sm) and absf(_steer_input_sm) > 0.05)
 	var steer_rate: float = (8.8 if is_returning else config.steer_response) * clampf(1.0 - speed_kmh / 180.0, 0.55, 1.0)
@@ -164,7 +220,6 @@ func _physics_process(delta: float) -> void:
 	_steer_angle = _steer_input_sm * deg_to_rad(config.max_steer_deg) * speed_decay
 	_compute_ackermann_angles(_steer_angle)
 
-	# Pass 1: Raycast all 4 wheels & gather compressions for integrated GEVP anti-roll.
 	var compressions: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 	var hit_points: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 	var hit_flags: Array[bool] = [false, false, false, false]
@@ -183,7 +238,6 @@ func _physics_process(delta: float) -> void:
 			visual_ys[i] = -clampf(susp_len, 0.04, config.suspension_rest_dist + 0.08)
 			_grounded_wheels += 1
 
-	# Pass 2: GEVP-style suspension + integrated anti-roll + roll-center tire forces.
 	var wheel_mass_share: float = mass * 0.25
 	var max_slip: float = 0.0
 	var total_lat_force: float = 0.0
@@ -217,7 +271,7 @@ func _physics_process(delta: float) -> void:
 			if absf(forward_speed) > 4.0:
 				max_slip = maxf(max_slip, maxf(absf(lat_vel) / maxf(absf(forward_speed), 5.0), 0.6 if (handbrake_active and not is_front) else 0.0))
 
-			var long_f: float = _wheel_long_force(_smoothed_throttle, handbrake_active, is_front, point_vel.dot(wheel_forward), wheel_mass_share, torque_mul)
+			var long_f: float = _wheel_long_force(_smoothed_throttle, handbrake_active, is_front, point_vel.dot(wheel_forward), wheel_mass_share, torque_mul, engine_active)
 			apply_force(wheel_forward * long_f, tire_offset)
 			total_long_force += long_f
 		_prev_compressions[i] = compressions[i]
@@ -227,12 +281,17 @@ func _physics_process(delta: float) -> void:
 			pivot.rotation.y = wheel_steer
 			var wm: Node3D = pivot.get_child(0) as Node3D
 			if wm != null:
-				wm.rotation.z = -_wheel_spin
+				if _wheel_spin_axis == "x":
+					wm.rotation.x = -_wheel_spin
+				else:
+					wm.rotation.z = -_wheel_spin
 
 	if _steer_wheel != null:
-		_steer_wheel.rotation.x = -_steer_angle * 2.5
+		if archetype == "hatch":
+			_steer_wheel.rotation.x = -_steer_angle * 2.5
+		else:
+			_steer_wheel.rotation.z = _steer_angle * 2.5
 
-	# Sprung-mass secondary body roll & brake-dive/squat on car_model (realistic lean, zero 2-wheelie!).
 	var lat_g: float = clampf(total_lat_force / maxf(mass * 9.81, 1.0), -1.0, 1.0)
 	var long_g: float = clampf(total_long_force / maxf(mass * 9.81, 1.0), -1.0, 1.0)
 	var target_vroll: float = lat_g * deg_to_rad(VISUAL_MAX_ROLL_DEG) if _grounded_wheels >= 2 else 0.0
@@ -247,11 +306,17 @@ func _physics_process(delta: float) -> void:
 		apply_central_force(-linear_velocity * sqrt(speed_sq) * config.aero_drag)
 	_wheel_spin += (forward_speed / maxf(config.wheel_radius, 0.1)) * delta
 
-	var braking: bool = _is_driven and (_smoothed_throttle < -0.1 or handbrake_active)
+	var braking: bool = engine_active and (_smoothed_throttle < -0.1 or handbrake_active)
 	for tm: StandardMaterial3D in _taillight_mats:
-		tm.emission_energy_multiplier = 4.4 if braking else (0.75 if _is_driven else 0.25)
+		tm.emission_energy_multiplier = 4.4 if braking else (0.75 if engine_active else 0.25)
 	for hm: StandardMaterial3D in _headlight_mats:
-		hm.emission_energy_multiplier = 2.4 if _is_driven else 0.2
+		hm.emission_energy_multiplier = 2.4 if engine_active else 0.2
+	if _police_red_mat != null and _police_blue_mat != null:
+		_siren_phase += delta * (7.5 if engine_active else 2.0)
+		var red_on: bool = fmod(_siren_phase, 2.0) < 1.0
+		_police_red_mat.emission_energy_multiplier = 5.5 if (engine_active and red_on) else 0.4
+		_police_blue_mat.emission_energy_multiplier = 5.5 if (engine_active and not red_on) else 0.4
+
 	if _is_driven:
 		EventBus.vehicle_drivetrain_updated.emit(_drivetrain.rpm_norm, _drivetrain.gear, clampf(max_slip, 0.0, 1.0))
 		EventBus.vehicle_telemetry_updated.emit(absf(forward_speed) * 3.6, forward_speed < -0.5, handbrake_active)
@@ -277,6 +342,7 @@ func enter_vehicle(_driver: Node3D) -> void:
 	if _is_driven:
 		return
 	_is_driven = true
+	_ai_active = false
 	_drivetrain.reset()
 	_smoothed_throttle = 0.0
 	_steer_input_sm = 0.0
@@ -295,6 +361,7 @@ func exit_vehicle() -> void:
 	if not _is_driven:
 		return
 	_is_driven = false
+	_ai_active = false
 	_smoothed_throttle = 0.0
 	_steer_input_sm = 0.0
 	_touch_throttle = 0.0
@@ -316,7 +383,6 @@ func set_touch_controls(throttle: float, steer: float, handbrake: bool) -> void:
 	_has_touch_override = true
 
 
-## Door & seat waypoints aligned to measured novara_hatch.glb Door_FL (z=-0.77..+0.43) & Steering_Wheel (-0.36, 1.04, -0.35).
 func get_door_waypoints(is_left: bool) -> Dictionary:
 	var side: float = -1.0 if is_left else 1.0
 	var outside_raw: Vector3 = to_global(Vector3(side * 1.26, 0.0, 0.04))
@@ -394,7 +460,8 @@ func reset_to_transform(spawn_transform: Transform3D) -> void:
 	_steer_right_rad = 0.0
 	_visual_roll_rad = 0.0
 	_visual_pitch_rad = 0.0
-	car_model.transform.basis = _car_model_base_basis
+	if car_model != null:
+		car_model.transform.basis = _car_model_base_basis
 	_door_fl_target = 0.0
 	_door_fr_target = 0.0
 	_door_fl_cur = 0.0
@@ -406,10 +473,10 @@ func is_driven() -> bool:
 	return _is_driven
 
 
-func _wheel_long_force(throttle: float, hb: bool, is_front: bool, w_spd: float, w_mass: float, torque_mul: float) -> float:
+func _wheel_long_force(throttle: float, hb: bool, is_front: bool, w_spd: float, w_mass: float, torque_mul: float, engine_active: bool) -> float:
 	if hb and not is_front:
 		return clampf(-w_spd * w_mass * 8.0, -config.brake_force * 0.36, config.brake_force * 0.36)
-	if hb and not _is_driven:
+	if hb and not engine_active:
 		return clampf(-w_spd * w_mass * 7.0, -config.brake_force * 0.25, config.brake_force * 0.25)
 	var max_fwd: float = config.max_speed_kmh / 3.6
 	var max_rev: float = config.max_reverse_kmh / 3.6
@@ -438,6 +505,7 @@ func _apply_stability_assist(handbrake_active: bool) -> void:
 
 
 func _on_interacted(actor: Node3D) -> void:
+	stop_ai_for_boarding()
 	if actor != null and actor.has_method("start_vehicle_entry"):
 		actor.call("start_vehicle_entry", self)
 	else:

@@ -18,6 +18,11 @@
 ## التحميل المباشر لملف الـ APK
 - https://github.com/ali011707zz-star/shadows-of-novara/releases/download/latest/ShadowsOfNovara-debug.apk
 
+## Recent Improvements (v0.9.0)
+- **Expanded 440m × 440m Multi-District City of Novara**: Expanded the realistic Poly Haven 1K PBR city across 5 distinct districts — Old Town & Salim's Garage (Center), North Downtown Financial Skyline (22m–48m towers), West Mediterranean Residential Quarter, East Grand Central Park & Promenade, and South Industrial Freight Yard with twin stunt ramps — encircled by a continuous 1.36 km Outer Ring Highway.
+- **14 Drivable Vehicles Across All 5 Archetypes**: Zero static prop cars! Every car in Novara — Hatchback (`novara_hatch.glb`), Executive Sedan (`sedan.glb` with 4 spinning/steering wheels & steering wheel), Police Cruiser (flashing red/blue roof beacons & pursuit tune), Classic V8 Muscle (high-torque drift tune), and City Taxi — is a full `RaycastVehicle` with distinct handling, colors, and Arabic interaction prompts.
+- **Live City Traffic AI & Instant Boarding**: 7 live AI-driven `RaycastVehicle` traffic cars patrol the Inner Boulevard, Old Town Main Street, and Outer Ring Highway with pure-pursuit lane following and automatic player/obstacle braking. Approach ANY parked or moving car and tap Enter Car to halt AI and take the wheel seamlessly.
+
 ## Recent Improvements (v0.8.1)
 - **Grounded GEVP-Inspired Vehicle Physics**: Eliminated 2-wheelie cornering tipping via integrated per-axle anti-roll inside spring forces, controlled roll-center lateral grip, outward sprung-mass body lean (~5.6° max while all 4 tires stay 100% planted), and realistic progressive hatchback acceleration (0–33 km/h in 3s, 5-speed automatic).
 - **Roof-Clearance Car Entry & Exit**: Aligned door/seat waypoints to measured `novara_hatch.glb` door opening (`z=+0.04`) and steering wheel (`dist=0.02m`), with multi-bone spine/head bow and Bezier doorway duck keeping the skull strictly below the `1.63m` roofline.

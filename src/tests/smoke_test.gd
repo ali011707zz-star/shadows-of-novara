@@ -1,5 +1,5 @@
 extends SceneTree
-## Headless automated smoke test for Shadows of Novara v0.8.1.
+## Headless automated smoke test for Shadows of Novara v0.9.0.
 ## Verifies:
 ## - GEVP-inspired grounded 4-wheel car physics (sustained S-turn slalom: ZERO 2-wheelie!)
 ## - Realistic progressive hatchback acceleration (0->3s) & smooth cornering body roll
@@ -27,7 +27,7 @@ func _step_physics(frames: int) -> void:
 
 
 func _run_tests() -> void:
-	print("=== Shadows of Novara v0.8.1 Headless Smoke Test (Grounded GEVP Car + Roof-Clear Entry + Natural Run/Jump) ===")
+	print("=== Shadows of Novara v0.9.0 Headless Smoke Test (Grounded GEVP Car + Roof-Clear Entry + Natural Run/Jump) ===")
 
 	# 1. Core Project Settings
 	_assert_true(String(ProjectSettings.get_setting("rendering/renderer/rendering_method.mobile")) == "mobile", "Mobile renderer is 'mobile' (Vulkan)")
@@ -228,6 +228,66 @@ func _run_tests() -> void:
 	event_bus.emit_signal("reset_requested")
 	await _step_physics(4)
 	_assert_true(vehicle.linear_velocity.length() < 1.2, "Reset halted vehicle cleanly")
+
+	# 10. v0.9.0 Multi-District 440m City, All 5 Drivable Archetypes & Live Traffic AI
+	var ground_mesh: MeshInstance3D = arena.get_node_or_null("Ground/MeshInstance3D") as MeshInstance3D
+	var ground_box: BoxMesh = ground_mesh.mesh as BoxMesh if ground_mesh != null else null
+	_assert_true(ground_box != null and ground_box.size.x >= 435.0 and ground_box.size.z >= 435.0, "Expanded 440m x 440m city ground verified")
+	var game_mgr: Node = root.get_node("GameManager")
+	var tm: Node3D = arena.call("get_traffic_manager") as Node3D
+	_assert_true(tm != null, "TrafficManager initialized in TestArena")
+	if tm != null:
+		var all_cars: Array = tm.call("get_all_vehicles") as Array
+		_assert_true(all_cars.size() >= 14, "City hosts >= 14 full RaycastVehicles (actual=%d)" % all_cars.size())
+		var found_arches: Dictionary = {}
+		for c: Variant in all_cars:
+			var car_node: Node = c as Node
+			if car_node != null:
+				found_arches[String(car_node.get("archetype"))] = true
+		for req_arch: String in ["hatch", "sedan", "police", "muscle", "taxi"]:
+			_assert_true(found_arches.has(req_arch), "Drivable archetype '%s' spawned & active" % req_arch)
+		var ai_car: RigidBody3D = tm.call("get_first_ai_vehicle") as RigidBody3D
+		_assert_true(ai_car != null and bool(ai_car.call("is_ai_controlled")), "Live AI traffic vehicle active (%d AI cars)" % int(tm.call("get_active_ai_count")))
+		if ai_car != null:
+			var ai_start_pos: Vector3 = ai_car.global_position
+			await _step_physics(90)
+			var ai_moved: float = ai_car.global_position.distance_to(ai_start_pos)
+			var ai_up: float = ai_car.global_transform.basis.y.dot(Vector3.UP)
+			_assert_true(ai_moved >= 4.0, "Live AI traffic vehicle drives smoothly along city loop (moved=%.2fm)" % ai_moved)
+			_assert_true(ai_up >= 0.96, "Live AI traffic vehicle stays upright (up_dot=%.4f)" % ai_up)
+		# Test boarding & driving a SECOND archetype (Police Cruiser with siren beacons!)
+		var police_car: RigidBody3D = tm.call("find_vehicle_by_archetype", "police", true) as RigidBody3D
+		_assert_true(police_car != null, "Parked Police Cruiser ready for boarding")
+		if police_car != null:
+			var p_wp: Dictionary = police_car.call("get_door_waypoints", true)
+			player.global_position = p_wp["outside"] as Vector3
+			await _step_physics(6)
+			var pol_inter: Node = police_car.get("interactable") as Node
+			pol_inter.call("trigger", player)
+			await _step_physics(85)
+			_assert_true(bool(police_car.call("is_driven")) and game_mgr.get("active_vehicle") == police_car, "Player smoothly boarded Police Cruiser & switched active_vehicle")
+			_assert_true(not player.visible, "Driver neatly hidden inside opaque Police cabin (zero limb clipping)")
+			var pol_start: Vector3 = police_car.global_position
+			Input.action_press("move_forward")
+			await _step_physics(90)
+			Input.action_release("move_forward")
+			var pol_dist: float = police_car.global_position.distance_to(pol_start)
+			_assert_true(pol_dist >= 3.5, "Police Cruiser accelerates smoothly under player control (dist=%.2fm)" % pol_dist)
+			police_car.call("exit_vehicle")
+			await _step_physics(85)
+			_assert_true(not bool(police_car.call("is_driven")) and player.visible, "Player exited Police Cruiser & restored visibility")
+		# Test hijacking/boarding a MOVING AI traffic vehicle cleanly halts AI!
+		if ai_car != null and bool(ai_car.call("is_ai_controlled")):
+			ai_car.call("stop_ai_for_boarding")
+			_assert_true(not bool(ai_car.call("is_ai_controlled")), "Boarding moving AI traffic car immediately halts AI control")
+		# Verify Reset while driving a non-starter car cleans up cleanly
+		var muscle_car: RigidBody3D = tm.call("find_vehicle_by_archetype", "muscle", true) as RigidBody3D
+		if muscle_car != null:
+			muscle_car.call("enter_vehicle", player)
+			await _step_physics(6)
+			event_bus.emit_signal("reset_requested")
+			await _step_physics(8)
+			_assert_true(not bool(muscle_car.call("is_driven")) and player.visible and game_mgr.get("active_vehicle") == null, "Reset cleanly exits non-starter Muscle V8 and restores player")
 	_finish()
 
 
@@ -362,7 +422,7 @@ func _bone_rot_range(anim: Animation, bone_name: String) -> float:
 
 func _finish() -> void:
 	if _failures.is_empty():
-		print("=== ALL v0.8.1 SMOKE TESTS PASSED ===")
+		print("=== ALL v0.9.0 SMOKE TESTS PASSED ===")
 		quit(0)
 	else:
 		print("=== SMOKE TESTS FAILED (%d) ===" % _failures.size())
