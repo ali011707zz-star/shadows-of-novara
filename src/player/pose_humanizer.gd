@@ -1,22 +1,19 @@
 class_name PoseHumanizer
 extends RefCounted
 ## Anatomical pose refinement for Rocketbox retargeted clips:
-## - Natural arm swing, shoulder tuck & torso lean across Walk, Jog, Sprint, Jump & Driving.
-## - Exact wrist alignment & true anatomical palm-inward orientation derived from Rocketbox's
-##   own hand basis (+Y = anatomical palm normal in Rocketbox rest pose).
-## - Natural procedural finger curl tracks (Finger0..4 + phalanges) so hands never look like flat paddles.
+## - Upright athletic Sprint & Jog with symmetric centered arm swing (fixes UAL1 hunch & arm bias).
+## - Natural compact Jump arms/hands beside waist (no zombie reach or spider-splay).
+## - Head/spine doorway duck for Car Enter/Exit + exact palm-inward twist & finger curl tracks.
 
 const FINGER_GROUPS: Array[String] = ["Finger1", "Finger2", "Finger3", "Finger4"]
 
 
-## Refines upper body, arms, legs, wrists, and exact anatomical palm roll in Rocketbox avatar space.
 static func humanize_pose(
 	src_name: String,
 	t_norm: float,
 	solved_g: Dictionary,
 	rb_rest_g_inv: Dictionary,
-	rb_dir_rest: Dictionary
-) -> void:
+	rb_dir_rest: Dictionary) -> void:
 	if src_name == "Walk":
 		_humanize_walk(solved_g, rb_rest_g_inv, rb_dir_rest)
 	elif src_name == "Sprint" or src_name == "Jog_Fwd":
@@ -27,18 +24,17 @@ static func humanize_pose(
 		_humanize_jump_air(t_norm, solved_g, rb_rest_g_inv, rb_dir_rest)
 	elif src_name == "Jump_Land":
 		_humanize_jump_land(solved_g, rb_rest_g_inv, rb_dir_rest)
+	elif src_name == "Sitting_Enter" or src_name == "Sitting_Exit":
+		_humanize_car_transition(src_name, t_norm, solved_g, rb_rest_g_inv, rb_dir_rest)
 	elif src_name == "Driving":
 		_humanize_driving(solved_g, rb_rest_g_inv, rb_dir_rest)
-
 	_align_wrists_and_palms(src_name, solved_g, rb_rest_g_inv, rb_dir_rest)
 
 
 static func _humanize_walk(
 	solved_g: Dictionary,
 	rb_rest_g_inv: Dictionary,
-	rb_dir_rest: Dictionary
-) -> void:
-	# Soften any UAL1 shoulder flare and enforce a relaxed ~16 deg natural elbow bend.
+	rb_dir_rest: Dictionary) -> void:
 	for side: float in [1.0, -1.0]:
 		var prefix: String = "Bip01 L " if side > 0.0 else "Bip01 R "
 		var u_name: String = prefix + "UpperArm"
@@ -49,31 +45,38 @@ static func _humanize_walk(
 		var swing_z: float = clampf(raw_u.z, -0.34, 0.36)
 		var out_x: float = side * clampf(absf(raw_u.x), 0.11, 0.19)
 		var y_u: float = -sqrt(maxf(0.25, 1.0 - swing_z * swing_z - out_x * out_x))
-		var tgt_u: Vector3 = Vector3(out_x, y_u, swing_z).normalized()
-		aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, u_name, tgt_u, 0.85)
-
+		aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, u_name, Vector3(out_x, y_u, swing_z).normalized(), 0.85)
 		var phase: float = clampf((swing_z + 0.34) / 0.70, 0.0, 1.0)
-		var fore_z: float = lerpf(swing_z + 0.16, swing_z + 0.36, phase)
+		var fore_z: float = lerpf(swing_z + 0.14, swing_z + 0.32, phase)
 		var fore_x: float = side * lerpf(0.09, 0.03, phase)
-		var fore_y: float = -sqrt(maxf(0.18, 1.0 - clampf(fore_z * fore_z + fore_x * fore_x, 0.0, 0.82)))
-		var tgt_f: Vector3 = Vector3(fore_x, fore_y, fore_z).normalized()
-		aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, f_name, tgt_f, 0.82)
+		var fore_y: float = -sqrt(maxf(0.22, 1.0 - clampf(fore_z * fore_z + fore_x * fore_x, 0.0, 0.78)))
+		aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, f_name, Vector3(fore_x, fore_y, fore_z).normalized(), 0.80)
 
 
 static func _humanize_run(
 	src_name: String,
 	solved_g: Dictionary,
 	rb_rest_g_inv: Dictionary,
-	rb_dir_rest: Dictionary
-) -> void:
+	rb_dir_rest: Dictionary) -> void:
 	var is_sprint: bool = src_name == "Sprint"
-	var max_z: float = 0.68 if is_sprint else 0.52
-	# Subtle natural athletic forward torso lean on Spine1.
-	if solved_g.has("Bip01 Spine1"):
-		var lean_rad: float = deg_to_rad(8.5 if is_sprint else 4.5)
-		var lean_q: Quaternion = Quaternion(Vector3.RIGHT, lean_rad)
-		solved_g["Bip01 Spine1"] = (lean_q * (solved_g["Bip01 Spine1"] as Quaternion)).normalized()
+	# Un-hunch UAL1 Sprint's excessive forward spine lean across all upper-body global bones.
+	var spine_unhunch: Dictionary = {
+		"Bip01 Spine": -6.0 if is_sprint else -2.0,
+		"Bip01 Spine1": -14.0 if is_sprint else -5.0,
+		"Bip01 Spine2": -16.0 if is_sprint else -6.0,
+		"Bip01 Neck": -14.0 if is_sprint else -5.0,
+		"Bip01 Head": -12.0 if is_sprint else -4.0,
+	}
+	for sb: String in spine_unhunch.keys():
+		if solved_g.has(sb):
+			var uq: Quaternion = Quaternion(Vector3.RIGHT, deg_to_rad(float(spine_unhunch[sb])))
+			solved_g[sb] = (uq * (solved_g[sb] as Quaternion)).normalized()
 
+	# UAL1 Sprint/Jog raw upper-arm Z oscillates around -0.50/-0.43; recenter to [-1..+1] for true symmetric swing!
+	var center_z: float = -0.50 if is_sprint else -0.43
+	var amp_z: float = 0.42 if is_sprint else 0.48
+	var back_z: float = -0.56 if is_sprint else -0.44
+	var fwd_z: float = 0.42 if is_sprint else 0.34
 	for side: float in [1.0, -1.0]:
 		var prefix: String = "Bip01 L " if side > 0.0 else "Bip01 R "
 		var u_name: String = prefix + "UpperArm"
@@ -81,96 +84,110 @@ static func _humanize_run(
 		if not solved_g.has(u_name) or not solved_g.has(f_name):
 			continue
 		var raw_u: Vector3 = get_bone_dir_global(solved_g, rb_rest_g_inv, rb_dir_rest, u_name)
-		var swing_z: float = clampf(raw_u.z, -max_z, max_z)
-		var out_x: float = side * (0.15 if is_sprint else 0.13)
-		var y_u: float = -sqrt(maxf(0.20, 1.0 - swing_z * swing_z - out_x * out_x))
-		var tgt_u: Vector3 = Vector3(out_x, y_u, swing_z).normalized()
-		aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, u_name, tgt_u, 1.0)
-
-		# Natural bent athletic elbow (~88-98 deg) pumping smoothly across chest midline.
-		var phase: float = clampf((swing_z + max_z) / (2.0 * max_z), 0.0, 1.0)
-		var y_f: float = lerpf(-0.28, 0.36 if is_sprint else 0.20, phase)
-		var x_f: float = -side * lerpf(0.02, 0.16, phase)
-		var z_f: float = lerpf(0.84, 0.92, phase)
-		var tgt_f: Vector3 = Vector3(x_f, y_f, z_f).normalized()
-		aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, f_name, tgt_f, 1.0)
+		var swing_sig: float = clampf((raw_u.z - center_z) / amp_z, -1.0, 1.0)
+		var phase: float = (swing_sig + 1.0) * 0.5
+		var swing_z: float = lerpf(back_z, fwd_z, phase)
+		var out_x: float = side * (0.14 if is_sprint else 0.13)
+		var y_u: float = -sqrt(maxf(0.28, 1.0 - swing_z * swing_z - out_x * out_x))
+		aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, u_name, Vector3(out_x, y_u, swing_z).normalized(), 1.0)
+		# Natural bent runner elbow: drops past hip on backswing, rises smoothly to lower ribs on upswing.
+		var y_f: float = lerpf(-0.62, 0.12 if is_sprint else 0.02, phase)
+		var x_f: float = side * lerpf(0.05, -0.09, phase)
+		var z_f: float = lerpf(0.76, 0.95, phase)
+		aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, f_name, Vector3(x_f, y_f, z_f).normalized(), 1.0)
 
 
 static func _humanize_jump_start(
 	t_norm: float,
 	solved_g: Dictionary,
 	rb_rest_g_inv: Dictionary,
-	rb_dir_rest: Dictionary
-) -> void:
-	# Asymmetric athletic takeoff: left knee drives higher, right arm drives forward-upward, left balances.
-	var p: float = smoothstep(0.0, 0.70, t_norm)
-	# Right arm (opposite lead knee) drives forward/up.
-	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R UpperArm", Vector3(-0.18, lerpf(-0.88, -0.52, p), lerpf(0.16, 0.74, p)), 1.0)
-	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R Forearm", Vector3(-0.08, lerpf(-0.30, 0.24, p), 0.94), 1.0)
-	# Left arm swings slightly lower/wider for natural balance.
-	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L UpperArm", Vector3(0.22, lerpf(-0.90, -0.74, p), lerpf(-0.12, 0.36, p)), 1.0)
-	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L Forearm", Vector3(0.12, lerpf(-0.42, -0.06, p), 0.90), 1.0)
-	# Lead left leg drives forward; trail right leg extends down-back.
-	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L Thigh", Vector3(0.04, lerpf(-0.92, -0.70, p), lerpf(0.24, 0.68, p)), 1.0)
-	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L Calf", Vector3(0.02, -0.82, lerpf(-0.20, -0.56, p)), 1.0)
-	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R Thigh", Vector3(-0.04, lerpf(-0.95, -0.92, p), lerpf(-0.08, -0.26, p)), 1.0)
-	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R Calf", Vector3(-0.02, -0.88, lerpf(-0.14, -0.44, p)), 1.0)
+	rb_dir_rest: Dictionary) -> void:
+	var p: float = clampf(t_norm * 1.35, 0.0, 1.0)
+	# Compact athletic takeoff: lead right arm drives gently forward-down, left trails beside hip.
+	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R UpperArm", Vector3(-0.16, lerpf(-0.92, -0.84, p), lerpf(-0.18, 0.30, p)), 1.0)
+	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R Forearm", Vector3(-0.06, lerpf(-0.76, -0.36, p), lerpf(0.62, 0.86, p)), 1.0)
+	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L UpperArm", Vector3(0.18, lerpf(-0.92, -0.86, p), lerpf(0.08, -0.22, p)), 1.0)
+	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L Forearm", Vector3(0.06, lerpf(-0.78, -0.64, p), lerpf(0.58, 0.72, p)), 1.0)
+	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L Thigh", Vector3(0.04, lerpf(-0.92, -0.74, p), lerpf(0.20, 0.60, p)), 1.0)
+	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L Calf", Vector3(0.02, -0.82, lerpf(-0.18, -0.52, p)), 1.0)
+	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R Thigh", Vector3(-0.04, lerpf(-0.96, -0.92, p), lerpf(-0.06, -0.22, p)), 1.0)
+	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R Calf", Vector3(-0.02, -0.88, lerpf(-0.14, -0.42, p)), 1.0)
 
 
 static func _humanize_jump_air(
 	t_norm: float,
 	solved_g: Dictionary,
 	rb_rest_g_inv: Dictionary,
-	rb_dir_rest: Dictionary
-) -> void:
-	# Relaxed natural airborne balance (asymmetric arms & legs, subtle breath sway, zero spider-splay).
+	rb_dir_rest: Dictionary) -> void:
+	# Natural athletic airborne balance: bent arms close beside waist/hips (ZERO outstretched zombie arms!).
 	var sway: float = cos(t_norm * TAU)
-	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R UpperArm", Vector3(-0.22, -0.68 + 0.04 * sway, 0.54), 1.0)
-	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R Forearm", Vector3(-0.10, -0.04 + 0.05 * sway, 0.96), 1.0)
-	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L UpperArm", Vector3(0.24, -0.78 - 0.04 * sway, 0.34), 1.0)
-	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L Forearm", Vector3(0.12, -0.22 - 0.04 * sway, 0.92), 1.0)
-	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L Thigh", Vector3(0.04, -0.76, 0.50 + 0.15 * sway), 1.0)
-	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L Calf", Vector3(0.02, -0.82, -0.54), 1.0)
-	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R Thigh", Vector3(-0.04, -0.94, -0.24 - 0.10 * sway), 1.0)
-	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R Calf", Vector3(-0.02, -0.86, -0.48), 1.0)
+	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R UpperArm", Vector3(-0.17, -0.86 + 0.03 * sway, 0.24 + 0.06 * sway), 1.0)
+	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R Forearm", Vector3(-0.05, -0.46 + 0.05 * sway, 0.84), 1.0)
+	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L UpperArm", Vector3(0.19, -0.88 - 0.03 * sway, -0.18 - 0.06 * sway), 1.0)
+	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L Forearm", Vector3(0.05, -0.68 - 0.04 * sway, 0.68), 1.0)
+	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L Thigh", Vector3(0.04, -0.78, 0.46 + 0.14 * sway), 1.0)
+	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L Calf", Vector3(0.02, -0.82, -0.52), 1.0)
+	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R Thigh", Vector3(-0.04, -0.94, -0.20 - 0.09 * sway), 1.0)
+	aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R Calf", Vector3(-0.02, -0.86, -0.46), 1.0)
 
 
 static func _humanize_jump_land(
 	solved_g: Dictionary,
 	rb_rest_g_inv: Dictionary,
-	rb_dir_rest: Dictionary
-) -> void:
+	rb_dir_rest: Dictionary) -> void:
 	for side: float in [1.0, -1.0]:
 		var prefix: String = "Bip01 L " if side > 0.0 else "Bip01 R "
 		var raw_u: Vector3 = get_bone_dir_global(solved_g, rb_rest_g_inv, rb_dir_rest, prefix + "UpperArm")
-		var u_clamped: Vector3 = Vector3(side * clampf(absf(raw_u.x), 0.14, 0.24), minf(raw_u.y, -0.74), clampf(raw_u.z, 0.12, 0.42))
+		var u_clamped: Vector3 = Vector3(side * clampf(absf(raw_u.x), 0.13, 0.21), minf(raw_u.y, -0.84), clampf(raw_u.z, -0.10, 0.28))
 		aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, prefix + "UpperArm", u_clamped, 1.0)
-		aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, prefix + "Forearm", Vector3(side * 0.08, -0.48, 0.86), 0.90)
+		aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, prefix + "Forearm", Vector3(side * 0.06, -0.74, 0.62), 0.92)
 	for lprefix: String in ["Bip01 L ", "Bip01 R "]:
 		var raw_t: Vector3 = get_bone_dir_global(solved_g, rb_rest_g_inv, rb_dir_rest, lprefix + "Thigh")
 		aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, lprefix + "Thigh", Vector3(clampf(raw_t.x, -0.09, 0.09), minf(raw_t.y, -0.74), clampf(raw_t.z, -0.30, 0.58)), 1.0)
 
 
+static func _humanize_car_transition(
+	src_name: String,
+	t_norm: float,
+	solved_g: Dictionary,
+	rb_rest_g_inv: Dictionary,
+	rb_dir_rest: Dictionary) -> void:
+	# Genuine roof-clearance bow of upper torso & head while crossing the hatchback doorframe.
+	var win_lo: float = 0.14 if src_name == "Sitting_Enter" else 0.10
+	var win_hi: float = 0.78 if src_name == "Sitting_Enter" else 0.76
+	if t_norm >= win_lo and t_norm <= win_hi:
+		var u: float = (t_norm - win_lo) / maxf(win_hi - win_lo, 0.01)
+		var bow: float = sin(u * PI)
+		var bow_map: Dictionary = {"Bip01 Spine": 8.0, "Bip01 Spine1": 16.0, "Bip01 Spine2": 20.0, "Bip01 Neck": 22.0, "Bip01 Head": 20.0}
+		for bb: String in bow_map.keys():
+			if solved_g.has(bb):
+				solved_g[bb] = (Quaternion(Vector3.RIGHT, deg_to_rad(float(bow_map[bb]) * bow)) * (solved_g[bb] as Quaternion)).normalized()
+	# Keep elbows tucked cleanly inside the doorway opening so arms never clip pillars.
+	for side: float in [1.0, -1.0]:
+		var prefix: String = "Bip01 L " if side > 0.0 else "Bip01 R "
+		var u_name: String = prefix + "UpperArm"
+		if solved_g.has(u_name):
+			var raw_u: Vector3 = get_bone_dir_global(solved_g, rb_rest_g_inv, rb_dir_rest, u_name)
+			var tucked: Vector3 = Vector3(side * clampf(absf(raw_u.x), 0.10, 0.22), minf(raw_u.y, -0.68), clampf(raw_u.z, -0.35, 0.45))
+			aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, u_name, tucked, 0.85)
+
+
 static func _humanize_driving(
 	solved_g: Dictionary,
 	rb_rest_g_inv: Dictionary,
-	rb_dir_rest: Dictionary
-) -> void:
-	# Natural seated steering-wheel grip at 9-and-3 position.
+	rb_dir_rest: Dictionary) -> void:
+	# Seated 9-and-3 steering-wheel grip aligned to novara_hatch Steering_Wheel_Mesh (-0.36, 1.04, -0.35).
 	for side: float in [1.0, -1.0]:
 		var prefix: String = "Bip01 L " if side > 0.0 else "Bip01 R "
-		aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, prefix + "UpperArm", Vector3(side * 0.18, -0.58, 0.79), 0.70)
-		aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, prefix + "Forearm", Vector3(-side * 0.12, 0.10, 0.98), 0.75)
+		aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, prefix + "UpperArm", Vector3(side * 0.16, -0.58, 0.80), 0.72)
+		aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, prefix + "Forearm", Vector3(-side * 0.10, 0.08, 0.98), 0.76)
 
 
-## Aligns BOTH hands straight along their forearm axes and rotates the true anatomical palm normal
-## (Rocketbox hand local +Y = inward palm face) to point naturally inward/downward across ALL clips.
 static func _align_wrists_and_palms(
 	src_name: String,
 	solved_g: Dictionary,
 	rb_rest_g_inv: Dictionary,
-	rb_dir_rest: Dictionary
-) -> void:
+	rb_dir_rest: Dictionary) -> void:
 	for side: float in [1.0, -1.0]:
 		var prefix: String = "Bip01 L " if side > 0.0 else "Bip01 R "
 		var f_name: String = prefix + "Forearm"
@@ -179,12 +196,9 @@ static func _align_wrists_and_palms(
 			continue
 		var fore_dir: Vector3 = get_bone_dir_global(solved_g, rb_rest_g_inv, rb_dir_rest, f_name)
 		aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, h_name, fore_dir, 1.0)
-
-		# True anatomical palm normal in Rocketbox avatar space is Basis(q_h).y!
 		var q_h: Quaternion = solved_g[h_name] as Quaternion
 		var palm_cur: Vector3 = Basis(q_h).y.normalized()
 		var palm_tgt: Vector3 = _desired_palm_target(src_name, side)
-
 		var palm_cur_p: Vector3 = palm_cur - fore_dir * palm_cur.dot(fore_dir)
 		var palm_tgt_p: Vector3 = palm_tgt - fore_dir * palm_tgt.dot(fore_dir)
 		if palm_cur_p.length_squared() > 0.005 and palm_tgt_p.length_squared() > 0.005:
@@ -195,25 +209,17 @@ static func _align_wrists_and_palms(
 static func _desired_palm_target(src_name: String, side: float) -> Vector3:
 	match src_name:
 		"Walk":
-			# Palms face softly inward toward thighs with thumbs pointing forward.
 			return Vector3(-side, -0.14, 0.10).normalized()
 		"Jog_Fwd", "Sprint":
-			# Runner's hands: palms face cleanly inward toward ribs, thumbs up-forward.
-			return Vector3(-side, -0.06, 0.08).normalized()
+			return Vector3(-side, -0.08, 0.06).normalized()
 		"Jump_Start", "Jump", "Jump_Land":
-			# Natural airborne balance: palms face inward and slightly downward.
-			return Vector3(-side * 0.88, -0.38, 0.14).normalized()
+			return Vector3(-side * 0.92, -0.28, 0.10).normalized()
 		"Driving":
-			# Steering wheel grip: palms face inward & slightly downward onto wheel rim.
 			return Vector3(-side * 0.78, -0.58, -0.18).normalized()
 		_:
-			# Car entry/exit & general motion: natural relaxed inward palm.
 			return Vector3(-side * 0.90, -0.32, 0.12).normalized()
 
 
-## Adds natural procedural finger curl tracks to a baked Animation clip for a Rocketbox Skeleton3D.
-## In Rocketbox local bone space (+X along finger, +Y inward toward palm, +Z hinge axis):
-## Rotating Finger1..4 phalanges by +angle around local +Z curls fingers cleanly into the palm on BOTH hands!
 static func add_finger_curl_tracks(anim: Animation, rb_sk: Skeleton3D, clip_key: String) -> void:
 	if anim == null or rb_sk == null:
 		return
@@ -223,16 +229,13 @@ static func add_finger_curl_tracks(anim: Animation, rb_sk: Skeleton3D, clip_key:
 	var tip_deg: float = float(profile["tip"])
 	var thumb_deg: float = float(profile["thumb"])
 	var end_t: float = maxf(anim.length, 0.05)
-
 	for side_prefix: String in ["Bip01 L ", "Bip01 R "]:
-		# Index -> Pinky (slight progressive cascade: pinky curls a little tighter than index!).
 		for fi: int in range(FINGER_GROUPS.size()):
 			var fname: String = FINGER_GROUPS[fi]
-			var cascade: float = 1.0 + float(fi) * 0.11
+			var cascade: float = 1.0 + float(fi) * 0.10
 			_add_curl_track(anim, rb_sk, side_prefix + fname, deg_to_rad(base_deg * cascade), end_t)
 			_add_curl_track(anim, rb_sk, side_prefix + fname + "1", deg_to_rad(mid_deg * cascade), end_t)
 			_add_curl_track(anim, rb_sk, side_prefix + fname + "2", deg_to_rad(tip_deg * cascade), end_t)
-		# Gentle thumb opposition curl along local +Z (keeps thumb naturally resting beside index).
 		_add_curl_track(anim, rb_sk, side_prefix + "Finger0", deg_to_rad(-thumb_deg * 0.45), end_t)
 		_add_curl_track(anim, rb_sk, side_prefix + "Finger01", deg_to_rad(-thumb_deg * 0.75), end_t)
 		_add_curl_track(anim, rb_sk, side_prefix + "Finger02", deg_to_rad(-thumb_deg * 0.55), end_t)
@@ -241,17 +244,17 @@ static func add_finger_curl_tracks(anim: Animation, rb_sk: Skeleton3D, clip_key:
 static func _get_finger_curl_profile(clip_key: String) -> Dictionary:
 	match clip_key:
 		"Sprint":
-			return {"base": 52.0, "mid": 64.0, "tip": 42.0, "thumb": 24.0}
+			return {"base": 44.0, "mid": 56.0, "tip": 38.0, "thumb": 20.0}
 		"Jog_Fwd":
-			return {"base": 42.0, "mid": 52.0, "tip": 34.0, "thumb": 20.0}
+			return {"base": 36.0, "mid": 46.0, "tip": 30.0, "thumb": 18.0}
 		"Driving":
 			return {"base": 56.0, "mid": 70.0, "tip": 46.0, "thumb": 28.0}
 		"Jump_Start", "Jump", "Jump_Land":
-			return {"base": 28.0, "mid": 36.0, "tip": 22.0, "thumb": 14.0}
+			return {"base": 22.0, "mid": 28.0, "tip": 18.0, "thumb": 12.0}
 		"Walk", "idle", "idle_breathe":
 			return {"base": 18.0, "mid": 24.0, "tip": 16.0, "thumb": 10.0}
 		_:
-			return {"base": 24.0, "mid": 30.0, "tip": 18.0, "thumb": 12.0}
+			return {"base": 22.0, "mid": 28.0, "tip": 18.0, "thumb": 12.0}
 
 
 static func _add_curl_track(anim: Animation, rb_sk: Skeleton3D, bname: String, curl_rad: float, end_t: float) -> void:
@@ -275,8 +278,7 @@ static func aim_bone_global(
 	rb_dir_rest: Dictionary,
 	rname: String,
 	desired_dir: Vector3,
-	blend: float = 1.0
-) -> void:
+	blend: float = 1.0) -> void:
 	if not solved_g.has(rname) or not rb_dir_rest.has(rname):
 		return
 	var q_cur: Quaternion = solved_g[rname] as Quaternion
@@ -291,8 +293,7 @@ static func get_bone_dir_global(
 	solved_g: Dictionary,
 	rb_rest_g_inv: Dictionary,
 	rb_dir_rest: Dictionary,
-	rname: String
-) -> Vector3:
+	rname: String) -> Vector3:
 	return ((solved_g[rname] as Quaternion) * (rb_rest_g_inv[rname] as Quaternion) * (rb_dir_rest[rname] as Vector3)).normalized()
 
 

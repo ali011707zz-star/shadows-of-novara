@@ -1,8 +1,8 @@
-# ظلال نوفارا — Shadows of Novara (v0.8.0)
+# ظلال نوفارا — Shadows of Novara (v0.8.1)
 
 مستودع مستقل تمامًا للعبة **ظلال نوفارا** مبني بـ **Godot 4.7.2-stable** لمنصة Android (`Jolt Physics` + `Mobile Vulkan` مع fallback لـ `OpenGL ES 3`).
 
-## أبرز ما يحتويه الإصدار `v0.8.0`
+## أبرز ما يحتويه الإصدار `v0.8.1`
 - **حركة بشرية طبيعية ومحاذاة تشريحية للكفوف والأصابع (`PoseHumanizer` + `UalRetargeter`):**
   - استخراج اتجاه الكف الحقيقي من هيكل Rocketbox لضبط المعصم واتجاه راحة اليد للداخل في كل الحركات (`Walk`، `Jog`، `Sprint`، `Jump`، `Driving`).
   - انثناء إجرائي طبيعي للأصابع (`Finger0..4`) لكل حركة (استرخاء في المشي، شبه قبضة رياضية في الركض والقفز، قبضة مقود في القيادة) دون أيدٍ مسطحة.
@@ -17,3 +17,8 @@
 
 ## التحميل المباشر لملف الـ APK
 - https://github.com/ali011707zz-star/shadows-of-novara/releases/download/latest/ShadowsOfNovara-debug.apk
+
+## Recent Improvements (v0.8.1)
+- **Grounded GEVP-Inspired Vehicle Physics**: Eliminated 2-wheelie cornering tipping via integrated per-axle anti-roll inside spring forces, controlled roll-center lateral grip, outward sprung-mass body lean (~5.6° max while all 4 tires stay 100% planted), and realistic progressive hatchback acceleration (0–33 km/h in 3s, 5-speed automatic).
+- **Roof-Clearance Car Entry & Exit**: Aligned door/seat waypoints to measured `novara_hatch.glb` door opening (`z=+0.04`) and steering wheel (`dist=0.02m`), with multi-bone spine/head bow and Bezier doorway duck keeping the skull strictly below the `1.63m` roofline.
+- **Natural Sprint, Jump & Brisk Walk**: Un-hunched UAL1 Sprint spine across all upper-body bones, recentered symmetric runner arm swing, compact natural Jump hands/arms beside waist, and brisk `2.28 m/s` walk speed.

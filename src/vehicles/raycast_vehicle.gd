@@ -1,13 +1,16 @@
 class_name RaycastVehicle
 extends RigidBody3D
-## Custom 4x RayCast3D vehicle with:
-## - Real hinged opening/closing doors (Door_FL / Door_FR / Door_RL / Door_RR)
-## - Ackermann front steering, Pacejka-style soft-knee grip, realistic cornering roll & pitch
-## - 5-speed progressive automatic drivetrain, steering wheel spin, clearcoat paint & taillights.
+## Custom 4x RayCast3D vehicle with GEVP-inspired suspension & stability:
+## - Integrated per-axle anti-roll inside spring force (all 4 wheels stay planted in hard corners!)
+## - Controlled roll-center lateral grip + damped sprung-mass body lean & brake-dive
+## - Progressive 5-speed hatchback acceleration, Ackermann steering & real hinged doors.
 
 @export var config: VehicleConfig
 
-const MAX_DOOR_ANGLE_RAD: float = deg_to_rad(62.0)
+const MAX_DOOR_ANGLE_RAD: float = deg_to_rad(64.0)
+const ROLL_CENTER_HEIGHT: float = 0.14
+const VISUAL_MAX_ROLL_DEG: float = 3.8
+const VISUAL_MAX_PITCH_DEG: float = 1.8
 
 @onready var ray_fl: RayCast3D = $WheelRays/RayFL
 @onready var ray_fr: RayCast3D = $WheelRays/RayFR
@@ -16,8 +19,6 @@ const MAX_DOOR_ANGLE_RAD: float = deg_to_rad(62.0)
 @onready var car_model: Node3D = $CarModel
 @onready var wheel_visuals_root: Node3D = $WheelVisuals
 @onready var interactable: InteractableComponent = $InteractableComponent
-@onready var exit_left: Marker3D = $ExitLeft
-@onready var exit_right: Marker3D = $ExitRight
 @onready var vehicle_camera: VehicleCamera = $VehicleCamera
 
 var _rays: Array[RayCast3D] = []
@@ -29,9 +30,12 @@ var _taillight_mats: Array[StandardMaterial3D] = []
 var _headlight_mats: Array[StandardMaterial3D] = []
 var _prev_compressions: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 var _drivetrain: VehicleDrivetrain = VehicleDrivetrain.new()
-var _wheelbase: float = 2.52
-var _half_track: float = 0.78
-
+var _wheelbase: float = 2.68
+var _half_track: float = 0.81
+var _grounded_wheels: int = 4
+var _car_model_base_basis: Basis = Basis.IDENTITY
+var _visual_roll_rad: float = 0.0
+var _visual_pitch_rad: float = 0.0
 var _door_fl_target: float = 0.0
 var _door_fr_target: float = 0.0
 var _door_fl_cur: float = 0.0
@@ -55,8 +59,9 @@ func _ready() -> void:
 	mass = config.mass_kg
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = config.center_of_mass
-	linear_damp = 0.03
-	angular_damp = 0.72
+	linear_damp = 0.02
+	angular_damp = 0.85
+	_car_model_base_basis = car_model.transform.basis
 	_rays = [ray_fl, ray_fr, ray_rl, ray_rr]
 	_wheelbase = maxf(absf(ray_fl.position.z - ray_rl.position.z), 1.8)
 	_half_track = maxf(absf(ray_fr.position.x - ray_fl.position.x) * 0.5, 0.6)
@@ -65,113 +70,15 @@ func _ready() -> void:
 		ray.target_position = Vector3(0.0, -max_ray_len, 0.0)
 		ray.collision_mask = 1
 		ray.exclude_parent = true
-	_setup_hatch_visuals()
+	var vis: Dictionary = HatchVisuals.setup(car_model, wheel_visuals_root, _rays, config.wheel_radius)
+	_door_fl = vis["door_fl"] as Node3D
+	_door_fr = vis["door_fr"] as Node3D
+	_steer_wheel = vis["steer_wheel"] as Node3D
+	_model_wheels = vis["model_wheels"] as Array[Node3D]
+	_taillight_mats = vis["taillight_mats"] as Array[StandardMaterial3D]
+	_headlight_mats = vis["headlight_mats"] as Array[StandardMaterial3D]
 	if interactable != null:
 		interactable.interacted.connect(_on_interacted)
-
-
-func _setup_hatch_visuals() -> void:
-	var hinges: Dictionary = {
-		"Door_FL": Vector3(0.773, 0.816, -0.89),
-		"Door_FR": Vector3(0.773, 0.816, 0.89),
-		"Door_RL": Vector3(-0.307, 0.853, -0.913),
-		"Door_RR": Vector3(-0.307, 0.853, 0.913),
-	}
-	for dname: String in hinges.keys():
-		var dn: Node3D = car_model.find_child(dname, true, false) as Node3D
-		if dn != null:
-			dn.position = hinges[dname] as Vector3
-	_door_fl = car_model.find_child("Door_FL", true, false) as Node3D
-	_door_fr = car_model.find_child("Door_FR", true, false) as Node3D
-	_steer_wheel = car_model.find_child("Steering_Wheel_Mesh", true, false) as Node3D
-
-	var wheel_l: MeshInstance3D = car_model.find_child("Wheel_L_Mesh", true, false) as MeshInstance3D
-	var wheel_r: MeshInstance3D = car_model.find_child("Wheel_R_Mesh", true, false) as MeshInstance3D
-	if wheel_l != null:
-		wheel_l.visible = false
-	if wheel_r != null:
-		wheel_r.visible = false
-	for i: int in range(4):
-		var src_w: MeshInstance3D = wheel_l if (i == 0 or i == 2) else wheel_r
-		if src_w == null or src_w.mesh == null:
-			continue
-		var pivot: Node3D = Node3D.new()
-		pivot.name = "WheelPivot_%d" % i
-		var mi: MeshInstance3D = MeshInstance3D.new()
-		mi.name = "WheelMesh"
-		mi.mesh = src_w.mesh
-		mi.rotation.y = PI * 0.5
-		pivot.add_child(mi)
-		pivot.position = Vector3(_rays[i].position.x, config.wheel_radius, _rays[i].position.z)
-		wheel_visuals_root.add_child(pivot)
-		_model_wheels.append(pivot)
-
-	var paint_override: StandardMaterial3D = StandardMaterial3D.new()
-	paint_override.albedo_color = Color(0.11, 0.17, 0.25, 1.0)
-	paint_override.metallic = 0.72
-	paint_override.roughness = 0.20
-	paint_override.clearcoat_enabled = true
-	paint_override.clearcoat = 0.85
-	paint_override.clearcoat_roughness = 0.08
-	paint_override.cull_mode = BaseMaterial3D.CULL_DISABLED
-
-	var glass_override: StandardMaterial3D = StandardMaterial3D.new()
-	glass_override.albedo_color = Color(0.08, 0.12, 0.16, 0.28)
-	glass_override.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass_override.metallic = 0.32
-	glass_override.roughness = 0.06
-	glass_override.cull_mode = BaseMaterial3D.CULL_DISABLED
-
-	var trim_override: StandardMaterial3D = StandardMaterial3D.new()
-	trim_override.albedo_color = Color(0.14, 0.15, 0.17, 1.0)
-	trim_override.roughness = 0.78
-	trim_override.cull_mode = BaseMaterial3D.CULL_DISABLED
-
-	var seat_override: StandardMaterial3D = StandardMaterial3D.new()
-	seat_override.albedo_color = Color(0.18, 0.19, 0.21, 1.0)
-	seat_override.roughness = 0.88
-	seat_override.cull_mode = BaseMaterial3D.CULL_DISABLED
-
-	var tail_mat: StandardMaterial3D = StandardMaterial3D.new()
-	tail_mat.albedo_color = Color(0.75, 0.06, 0.05, 1.0)
-	tail_mat.roughness = 0.25
-	tail_mat.emission_enabled = true
-	tail_mat.emission = Color(1.0, 0.10, 0.06, 1.0)
-	tail_mat.emission_energy_multiplier = 0.5
-	tail_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_taillight_mats.append(tail_mat)
-
-	var head_mat: StandardMaterial3D = StandardMaterial3D.new()
-	head_mat.albedo_color = Color(0.95, 0.96, 0.98, 1.0)
-	head_mat.metallic = 0.4
-	head_mat.roughness = 0.15
-	head_mat.emission_enabled = true
-	head_mat.emission = Color(1.0, 0.95, 0.82, 1.0)
-	head_mat.emission_energy_multiplier = 0.3
-	head_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_headlight_mats.append(head_mat)
-
-	for node: Node in car_model.find_children("*", "MeshInstance3D", true, false):
-		var mi: MeshInstance3D = node as MeshInstance3D
-		if mi.mesh == null:
-			continue
-		for s: int in range(mi.mesh.get_surface_count()):
-			var m: Material = mi.mesh.surface_get_material(s)
-			if m == null:
-				continue
-			var mn: String = m.resource_name.to_lower()
-			if mn == "carpaint":
-				mi.set_surface_override_material(s, paint_override)
-			elif mn == "glass":
-				mi.set_surface_override_material(s, glass_override)
-			elif mn == "cream" or mn == "biege" or mn == "beige":
-				mi.set_surface_override_material(s, trim_override)
-			elif "seatstone" in mn:
-				mi.set_surface_override_material(s, seat_override)
-			elif "taillightred" in mn or "lightreflectorred" in mn:
-				mi.set_surface_override_material(s, tail_mat)
-			elif mn == "lightreflector":
-				mi.set_surface_override_material(s, head_mat)
 
 
 func set_door_open(is_left: bool, open_amount: float) -> void:
@@ -194,9 +101,16 @@ func get_front_steer_angles() -> Vector2:
 	return Vector2(_steer_left_rad, _steer_right_rad)
 
 
+func get_grounded_wheel_count() -> int:
+	return _grounded_wheels
+
+
+func get_physics_roll_deg() -> float:
+	return rad_to_deg(asin(clampf(global_transform.basis.x.y, -1.0, 1.0)))
+
+
 func get_body_roll_deg() -> float:
-	var right_y: float = clampf(global_transform.basis.x.y, -1.0, 1.0)
-	return rad_to_deg(asin(right_y))
+	return get_physics_roll_deg() + rad_to_deg(_visual_roll_rad)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -228,74 +142,88 @@ func _physics_process(delta: float) -> void:
 				raw_throttle = _touch_throttle
 			if absf(_touch_steer) > 0.01:
 				raw_steer = _touch_steer
-			handbrake_active = handbrake_active or _touch_handbrake
+			if _touch_handbrake:
+				handbrake_active = true
 	else:
 		handbrake_active = true
 
-	# Progressive pedal smoothing & fast countersteer return-to-center.
-	_smoothed_throttle = move_toward(_smoothed_throttle, raw_throttle, (4.0 if absf(raw_throttle) > 0.05 else 6.0) * delta)
-	var steer_rate: float = 12.0 if (absf(raw_steer) < 0.05 or signf(raw_steer) != signf(_steer_input_sm)) else 4.6
-	_steer_input_sm = move_toward(_steer_input_sm, raw_steer, steer_rate * delta)
-	var nl_steer: float = signf(_steer_input_sm) * pow(absf(_steer_input_sm), 1.42)
+	var throttle_rate: float = 2.4 if absf(raw_throttle) > absf(_smoothed_throttle) else 6.0
+	_smoothed_throttle = move_toward(_smoothed_throttle, raw_throttle, throttle_rate * delta)
 
 	var forward_dir: Vector3 = -global_transform.basis.z
+	var up_dir: Vector3 = global_transform.basis.y
 	var forward_speed: float = linear_velocity.dot(forward_dir)
+	var speed_kmh: float = absf(forward_speed) * 3.6
 	var torque_mul: float = _drivetrain.update(delta, forward_speed, _smoothed_throttle, _is_driven)
-	var speed_decay: float = 1.0 / (1.0 + absf(forward_speed) * 0.052)
-	_steer_angle = nl_steer * deg_to_rad(config.max_steer_deg) * clampf(speed_decay, config.high_speed_steer_factor, 1.0)
+
+	# GEVP-inspired speed-sensitive steering with faster return-to-center (countersteer).
+	var speed_decay: float = maxf(1.0 / (1.0 + pow(speed_kmh / 52.0, 1.45)), config.high_speed_steer_factor)
+	var is_returning: bool = absf(raw_steer) < 0.05 or (signf(raw_steer) != signf(_steer_input_sm) and absf(_steer_input_sm) > 0.05)
+	var steer_rate: float = (8.8 if is_returning else config.steer_response) * clampf(1.0 - speed_kmh / 180.0, 0.55, 1.0)
+	_steer_input_sm = move_toward(_steer_input_sm, raw_steer, steer_rate * delta)
+	_steer_angle = _steer_input_sm * deg_to_rad(config.max_steer_deg) * speed_decay
 	_compute_ackermann_angles(_steer_angle)
 
+	# Pass 1: Raycast all 4 wheels & gather compressions for integrated GEVP anti-roll.
 	var compressions: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
-	var rest_hit_dist: float = config.suspension_rest_dist + config.wheel_radius
+	var hit_points: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+	var hit_flags: Array[bool] = [false, false, false, false]
+	var visual_ys: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+	_grounded_wheels = 0
+	for i: int in range(4):
+		var ray: RayCast3D = _rays[i]
+		ray.force_raycast_update()
+		visual_ys[i] = -config.suspension_rest_dist
+		if ray.is_colliding():
+			var hp: Vector3 = ray.get_collision_point()
+			var susp_len: float = ray.global_position.distance_to(hp) - config.wheel_radius
+			compressions[i] = clampf(config.suspension_rest_dist - susp_len, 0.0, config.suspension_rest_dist)
+			hit_points[i] = hp
+			hit_flags[i] = true
+			visual_ys[i] = -clampf(susp_len, 0.04, config.suspension_rest_dist + 0.08)
+			_grounded_wheels += 1
+
+	# Pass 2: GEVP-style suspension + integrated anti-roll + roll-center tire forces.
 	var wheel_mass_share: float = mass * 0.25
 	var max_slip: float = 0.0
 	var total_lat_force: float = 0.0
 	var total_long_force: float = 0.0
-	var grounded_wheels: int = 0
-
+	var opp_indices: Array[int] = [1, 0, 3, 2]
 	for i: int in range(4):
 		var ray: RayCast3D = _rays[i]
 		var is_front: bool = i < 2
 		var wheel_steer: float = (_steer_left_rad if i == 0 else _steer_right_rad) if is_front else 0.0
-		ray.force_raycast_update()
-		var visual_local_y: float = -config.suspension_rest_dist - 0.06
+		if hit_flags[i]:
+			var comp: float = compressions[i]
+			var comp_vel: float = (comp - _prev_compressions[i]) / maxf(delta, 0.001)
+			var damp_mul: float = 0.90 if comp_vel >= 0.0 else 1.12
+			var arb_f: float = (comp - compressions[opp_indices[i]]) * config.anti_roll_strength
+			var spring_f: float = maxf(comp * config.spring_strength + comp_vel * config.spring_damper * damp_mul + arb_f, 0.0)
+			var contact_offset: Vector3 = hit_points[i] - global_position
+			apply_force(up_dir * spring_f, contact_offset)
 
-		if ray.is_colliding():
-			grounded_wheels += 1
-			var hit_point: Vector3 = ray.get_collision_point()
-			var hit_dist: float = ray.global_position.distance_to(hit_point)
-			var compression: float = clampf(rest_hit_dist - hit_dist, 0.0, 0.36)
-			compressions[i] = compression
-			visual_local_y = -(hit_dist - config.wheel_radius)
-			var comp_vel: float = (compression - _prev_compressions[i]) / maxf(delta, 0.001)
-			var spring_f: float = maxf(compression * config.spring_strength + comp_vel * config.spring_damper, 0.0)
-			var up_dir: Vector3 = global_transform.basis.y
-			var force_offset: Vector3 = hit_point - global_position
-			apply_force(up_dir * spring_f, force_offset)
-
+			var tire_offset: Vector3 = (hit_points[i] + up_dir * ROLL_CENTER_HEIGHT) - global_position
 			var wheel_basis: Basis = global_transform.basis.rotated(up_dir, wheel_steer) if is_front else global_transform.basis
 			var wheel_forward: Vector3 = -wheel_basis.z
 			var wheel_right: Vector3 = wheel_basis.x
-			var point_vel: Vector3 = linear_velocity + angular_velocity.cross(force_offset)
+			var point_vel: Vector3 = linear_velocity + angular_velocity.cross(contact_offset)
 			var lat_vel: float = point_vel.dot(wheel_right)
 			var grip: float = config.front_grip if is_front else (config.rear_handbrake_grip if handbrake_active else config.rear_grip)
-			# Pacejka-inspired smooth saturation curve (progressive bite -> controlled slip without snap).
-			var raw_lat: float = -lat_vel * wheel_mass_share * grip
-			var lat_force: float = config.max_lateral_force * tanh(raw_lat / maxf(config.max_lateral_force, 1.0))
-			apply_force(wheel_right * lat_force, force_offset)
+			var load_scale: float = clampf(spring_f / maxf(wheel_mass_share * 9.81, 1.0), 0.55, 1.45)
+			var max_lat_w: float = config.max_lateral_force * 0.34 * load_scale
+			var lat_force: float = max_lat_w * tanh((-lat_vel * wheel_mass_share * grip) / maxf(max_lat_w, 1.0))
+			apply_force(wheel_right * lat_force, tire_offset)
 			total_lat_force += lat_force
-
 			if absf(forward_speed) > 4.0:
 				max_slip = maxf(max_slip, maxf(absf(lat_vel) / maxf(absf(forward_speed), 5.0), 0.6 if (handbrake_active and not is_front) else 0.0))
 
 			var long_f: float = _wheel_long_force(_smoothed_throttle, handbrake_active, is_front, point_vel.dot(wheel_forward), wheel_mass_share, torque_mul)
-			apply_force(wheel_forward * long_f, force_offset)
+			apply_force(wheel_forward * long_f, tire_offset)
 			total_long_force += long_f
-
 		_prev_compressions[i] = compressions[i]
 		if i < _model_wheels.size():
 			var pivot: Node3D = _model_wheels[i]
-			pivot.position = Vector3(ray.position.x, ray.position.y + visual_local_y, ray.position.z)
+			pivot.position = Vector3(ray.position.x, ray.position.y + visual_ys[i], ray.position.z)
 			pivot.rotation.y = wheel_steer
 			var wm: Node3D = pivot.get_child(0) as Node3D
 			if wm != null:
@@ -304,22 +232,19 @@ func _physics_process(delta: float) -> void:
 	if _steer_wheel != null:
 		_steer_wheel.rotation.x = -_steer_angle * 2.5
 
-	_apply_anti_roll(compressions, 0, 1)
-	_apply_anti_roll(compressions, 2, 3)
+	# Sprung-mass secondary body roll & brake-dive/squat on car_model (realistic lean, zero 2-wheelie!).
+	var lat_g: float = clampf(total_lat_force / maxf(mass * 9.81, 1.0), -1.0, 1.0)
+	var long_g: float = clampf(total_long_force / maxf(mass * 9.81, 1.0), -1.0, 1.0)
+	var target_vroll: float = lat_g * deg_to_rad(VISUAL_MAX_ROLL_DEG) if _grounded_wheels >= 2 else 0.0
+	var target_vpitch: float = long_g * deg_to_rad(VISUAL_MAX_PITCH_DEG) if _grounded_wheels >= 2 else 0.0
+	_visual_roll_rad = lerpf(_visual_roll_rad, target_vroll, minf(7.5 * delta, 1.0))
+	_visual_pitch_rad = lerpf(_visual_pitch_rad, target_vpitch, minf(6.5 * delta, 1.0))
+	car_model.transform.basis = Basis.from_euler(Vector3(_visual_pitch_rad, 0.0, _visual_roll_rad)) * _car_model_base_basis
 
-	# Sprung-mass cornering roll & acceleration/braking pitch feel (balanced & natural, ~3-6 deg in corners).
-	if grounded_wheels >= 2:
-		var lat_accel: float = clampf(total_lat_force / maxf(mass, 1.0), -11.0, 11.0)
-		var long_accel: float = clampf(total_long_force / maxf(mass, 1.0), -12.0, 9.0)
-		apply_torque(forward_dir * (-lat_accel * mass * 0.65))
-		apply_torque(global_transform.basis.x * (long_accel * mass * 0.28))
-
-	_apply_upright_stability()
-
+	_apply_stability_assist(handbrake_active)
 	var speed_sq: float = linear_velocity.length_squared()
 	if speed_sq > 0.1:
 		apply_central_force(-linear_velocity * sqrt(speed_sq) * config.aero_drag)
-
 	_wheel_spin += (forward_speed / maxf(config.wheel_radius, 0.1)) * delta
 
 	var braking: bool = _is_driven and (_smoothed_throttle < -0.1 or handbrake_active)
@@ -327,7 +252,6 @@ func _physics_process(delta: float) -> void:
 		tm.emission_energy_multiplier = 4.4 if braking else (0.75 if _is_driven else 0.25)
 	for hm: StandardMaterial3D in _headlight_mats:
 		hm.emission_energy_multiplier = 2.4 if _is_driven else 0.2
-
 	if _is_driven:
 		EventBus.vehicle_drivetrain_updated.emit(_drivetrain.rpm_norm, _drivetrain.gear, clampf(max_slip, 0.0, 1.0))
 		EventBus.vehicle_telemetry_updated.emit(absf(forward_speed) * 3.6, forward_speed < -0.5, handbrake_active)
@@ -342,11 +266,9 @@ func _compute_ackermann_angles(center_steer: float) -> void:
 	var inner: float = atan(_wheelbase / maxf(turn_radius - _half_track, 0.65))
 	var outer: float = atan(_wheelbase / (turn_radius + _half_track))
 	if center_steer > 0.0:
-		# Turning left (+Y): left wheel is inner, right wheel is outer.
 		_steer_left_rad = inner
 		_steer_right_rad = outer
 	else:
-		# Turning right (-Y): right wheel is inner, left wheel is outer.
 		_steer_left_rad = -outer
 		_steer_right_rad = -inner
 
@@ -358,13 +280,14 @@ func enter_vehicle(_driver: Node3D) -> void:
 	_drivetrain.reset()
 	_smoothed_throttle = 0.0
 	_steer_input_sm = 0.0
-	set_door_open(true, 0.0)
-	set_door_open(false, 0.0)
+	_touch_throttle = 0.0
+	_touch_steer = 0.0
+	_touch_handbrake = false
+	_has_touch_override = false
 	if interactable != null:
 		interactable.interact_enabled = false
 	if vehicle_camera != null:
 		vehicle_camera.set_active(true)
-	EventBus.vehicle_engine_start_sfx.emit()
 	EventBus.player_entered_vehicle.emit(self)
 
 
@@ -372,13 +295,12 @@ func exit_vehicle() -> void:
 	if not _is_driven:
 		return
 	_is_driven = false
+	_smoothed_throttle = 0.0
+	_steer_input_sm = 0.0
 	_touch_throttle = 0.0
 	_touch_steer = 0.0
 	_touch_handbrake = false
-	_smoothed_throttle = 0.0
-	_steer_input_sm = 0.0
 	_has_touch_override = false
-	# Gently bleed forward velocity on exit so player never steps out of a runaway car.
 	linear_velocity *= 0.35
 	if interactable != null:
 		interactable.interact_enabled = true
@@ -394,31 +316,29 @@ func set_touch_controls(throttle: float, steer: float, handbrake: bool) -> void:
 	_has_touch_override = true
 
 
+## Door & seat waypoints aligned to measured novara_hatch.glb Door_FL (z=-0.77..+0.43) & Steering_Wheel (-0.36, 1.04, -0.35).
 func get_door_waypoints(is_left: bool) -> Dictionary:
 	var side: float = -1.0 if is_left else 1.0
-	var outside_raw: Vector3 = to_global(Vector3(side * 1.42, 0.0, 0.34))
-	var outside_grounded: Vector3 = _snap_to_ground(outside_raw)
+	var outside_raw: Vector3 = to_global(Vector3(side * 1.26, 0.0, 0.04))
 	return {
 		"is_left": is_left,
-		"outside": outside_grounded,
-		"sill": to_global(Vector3(side * 0.94, 0.10, 0.24)),
-		"seat": to_global(Vector3(side * 0.36, 0.22, 0.12)),
-		"driver_seat": to_global(Vector3(-0.36, 0.22, 0.12)),
-		"handle": to_global(Vector3(side * 0.86, 0.0, -0.08)),
+		"outside": _snap_to_ground(outside_raw),
+		"sill": to_global(Vector3(side * 0.78, 0.06, 0.04)),
+		"seat": to_global(Vector3(side * 0.36, 0.17, 0.04)),
+		"driver_seat": to_global(Vector3(-0.36, 0.17, 0.04)),
 		"forward": (-global_transform.basis.z).normalized(),
 		"inward": (global_transform.basis.x * (-side)).normalized(),
 		"outward": (global_transform.basis.x * side).normalized(),
 	}
 
 
-## Returns an obstacle-free corner waypoint if the actor approaches from ahead of the hood or behind the trunk.
 func get_approach_corner_if_needed(actor_pos: Vector3, is_left: bool) -> Dictionary:
 	var local_actor: Vector3 = to_local(actor_pos)
 	var side: float = -1.0 if is_left else 1.0
 	if local_actor.z < -1.55 and absf(local_actor.x) < 1.25:
-		return {"needed": true, "pos": _snap_to_ground(to_global(Vector3(side * 1.55, 0.0, -1.65)))}
+		return {"needed": true, "pos": _snap_to_ground(to_global(Vector3(side * 1.48, 0.0, -1.55)))}
 	if local_actor.z > 1.75 and absf(local_actor.x) < 1.25:
-		return {"needed": true, "pos": _snap_to_ground(to_global(Vector3(side * 1.55, 0.0, 1.80)))}
+		return {"needed": true, "pos": _snap_to_ground(to_global(Vector3(side * 1.48, 0.0, 1.70)))}
 	return {"needed": false, "pos": actor_pos}
 
 
@@ -452,8 +372,8 @@ func get_exit_world_position() -> Vector3:
 
 
 func get_nearest_door_info(actor_pos: Vector3) -> Dictionary:
-	var left_door: Vector3 = to_global(Vector3(-1.42, 0.0, 0.34))
-	var right_door: Vector3 = to_global(Vector3(1.42, 0.0, 0.34))
+	var left_door: Vector3 = to_global(Vector3(-1.26, 0.0, 0.04))
+	var right_door: Vector3 = to_global(Vector3(1.26, 0.0, 0.04))
 	var use_left: bool = actor_pos.distance_squared_to(left_door) <= actor_pos.distance_squared_to(right_door)
 	return {"is_left": use_left, "pos": left_door if use_left else right_door}
 
@@ -472,6 +392,9 @@ func reset_to_transform(spawn_transform: Transform3D) -> void:
 	_steer_angle = 0.0
 	_steer_left_rad = 0.0
 	_steer_right_rad = 0.0
+	_visual_roll_rad = 0.0
+	_visual_pitch_rad = 0.0
+	car_model.transform.basis = _car_model_base_basis
 	_door_fl_target = 0.0
 	_door_fr_target = 0.0
 	_door_fl_cur = 0.0
@@ -485,7 +408,7 @@ func is_driven() -> bool:
 
 func _wheel_long_force(throttle: float, hb: bool, is_front: bool, w_spd: float, w_mass: float, torque_mul: float) -> float:
 	if hb and not is_front:
-		return clampf(-w_spd * w_mass * 8.2, -config.brake_force * 0.36, config.brake_force * 0.36)
+		return clampf(-w_spd * w_mass * 8.0, -config.brake_force * 0.36, config.brake_force * 0.36)
 	if hb and not _is_driven:
 		return clampf(-w_spd * w_mass * 7.0, -config.brake_force * 0.25, config.brake_force * 0.25)
 	var max_fwd: float = config.max_speed_kmh / 3.6
@@ -503,23 +426,15 @@ func _wheel_long_force(throttle: float, hb: bool, is_front: bool, w_spd: float, 
 	return -w_spd * w_mass * config.rolling_drag
 
 
-func _apply_anti_roll(comp: PackedFloat32Array, l: int, r: int) -> void:
-	var diff: float = comp[l] - comp[r]
-	if absf(diff) < 0.001:
-		return
-	var f: float = diff * config.anti_roll_strength
-	var up: Vector3 = global_transform.basis.y
-	if _rays[l].is_colliding():
-		apply_force(up * f, _rays[l].global_position - global_position)
-	if _rays[r].is_colliding():
-		apply_force(-up * f, _rays[r].global_position - global_position)
-
-
-func _apply_upright_stability() -> void:
+func _apply_stability_assist(handbrake_active: bool) -> void:
 	var up_dot: float = clampf(global_transform.basis.y.dot(Vector3.UP), -1.0, 1.0)
-	if up_dot < 0.92:
+	if up_dot < 0.992:
 		var tilt_axis: Vector3 = global_transform.basis.y.cross(Vector3.UP)
-		apply_torque(tilt_axis * (1.0 - up_dot) * mass * 28.0)
+		apply_torque(tilt_axis * (1.0 - up_dot) * mass * 22.0)
+	if _grounded_wheels >= 3 and not handbrake_active:
+		var yaw_rate: float = angular_velocity.dot(global_transform.basis.y)
+		if linear_velocity.length() > 5.0 and absf(yaw_rate) > 1.15:
+			apply_torque(-global_transform.basis.y * (yaw_rate - signf(yaw_rate) * 1.15) * mass * 0.45)
 
 
 func _on_interacted(actor: Node3D) -> void:
