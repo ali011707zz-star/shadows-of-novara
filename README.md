@@ -18,6 +18,13 @@
 ## التحميل المباشر لملف الـ APK
 - https://github.com/ali011707zz-star/shadows-of-novara/releases/download/latest/ShadowsOfNovara-debug.apk
 
+## Recent Improvements (v0.10.0)
+- **Live Rotating GPS Minimap Radar**: Hardware-accelerated circular GTA-style radar displaying Novara's 440m road network, Central Park, Salim's Garage, all live vehicles (with flashing red/blue Police Pursuit blips), pedestrians, and pulsing golden mission waypoints.
+- **Walking Citizens & Dynamic Day/Night Cycle**: 8 animated Microsoft Rocketbox citizens patrolling Novara's sidewalks with varied outfits & panic-flee AI, paired with a full 24-hour Mediterranean Day/Night lighting cycle (plus 1-tap Sun/Moon clock toggle) that automatically lights building windows and vehicle headlights at night.
+- **1–5 Star Police Wanted System & Active Pursuit AI**: Hijacking Police or traffic cars or hitting pedestrians raises Wanted Stars, dispatching patrolling Police Cruisers in active high-speed pursuit with flashing beacons, heat decay escape rewards (`+$150`), and Busted bail logic.
+- **Vehicle Damage, Hood Smoke & Salim's Garage Repair Bay**: High-speed collisions damage vehicle HP, trigger rising hood smoke/engine sparks, stall destroyed engines, and auto-repair for free upon entering Salim's Garage forecourt.
+- **Arabic Story Missions, Salim Dialogue & Save/Economy System**: 3 progressive Arabic story missions + repeatable free-roam courier jobs with glowing 3D golden checkpoint beacons, cash rewards, and JSON save persistence (`user://novara_save.json`).
+
 ## Recent Improvements (v0.9.0)
 - **Expanded 440m × 440m Multi-District City of Novara**: Expanded the realistic Poly Haven 1K PBR city across 5 distinct districts — Old Town & Salim's Garage (Center), North Downtown Financial Skyline (22m–48m towers), West Mediterranean Residential Quarter, East Grand Central Park & Promenade, and South Industrial Freight Yard with twin stunt ramps — encircled by a continuous 1.36 km Outer Ring Highway.
 - **14 Drivable Vehicles Across All 5 Archetypes**: Zero static prop cars! Every car in Novara — Hatchback (`novara_hatch.glb`), Executive Sedan (`sedan.glb` with 4 spinning/steering wheels & steering wheel), Police Cruiser (flashing red/blue roof beacons & pursuit tune), Classic V8 Muscle (high-torque drift tune), and City Taxi — is a full `RaycastVehicle` with distinct handling, colors, and Arabic interaction prompts.

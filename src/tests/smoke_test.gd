@@ -1,5 +1,5 @@
 extends SceneTree
-## Headless automated smoke test for Shadows of Novara v0.9.0.
+## Headless automated smoke test for Shadows of Novara v0.10.0.
 ## Verifies:
 ## - GEVP-inspired grounded 4-wheel car physics (sustained S-turn slalom: ZERO 2-wheelie!)
 ## - Realistic progressive hatchback acceleration (0->3s) & smooth cornering body roll
@@ -27,7 +27,7 @@ func _step_physics(frames: int) -> void:
 
 
 func _run_tests() -> void:
-	print("=== Shadows of Novara v0.9.0 Headless Smoke Test (Grounded GEVP Car + Roof-Clear Entry + Natural Run/Jump) ===")
+	print("=== Shadows of Novara v0.10.0 Headless Smoke Test (Grounded GEVP Car + Roof-Clear Entry + Natural Run/Jump) ===")
 
 	# 1. Core Project Settings
 	_assert_true(String(ProjectSettings.get_setting("rendering/renderer/rendering_method.mobile")) == "mobile", "Mobile renderer is 'mobile' (Vulkan)")
@@ -37,6 +37,8 @@ func _run_tests() -> void:
 	_assert_true(int(ProjectSettings.get_setting("physics/common/physics_ticks_per_second")) == 60, "Physics ticks locked at 60Hz")
 
 	# 2. Scene & Core Nodes
+	if FileAccess.file_exists("user://novara_save.json"):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://novara_save.json"))
 	var packed: PackedScene = load("res://src/world/test_arena.tscn") as PackedScene
 	_assert_true(packed != null, "test_arena.tscn loaded")
 	if packed == null:
@@ -229,7 +231,7 @@ func _run_tests() -> void:
 	await _step_physics(4)
 	_assert_true(vehicle.linear_velocity.length() < 1.2, "Reset halted vehicle cleanly")
 
-	# 10. v0.9.0 Multi-District 440m City, All 5 Drivable Archetypes & Live Traffic AI
+	# 10. v0.10.0 Multi-District 440m City, All 5 Drivable Archetypes & Live Traffic AI
 	var ground_mesh: MeshInstance3D = arena.get_node_or_null("Ground/MeshInstance3D") as MeshInstance3D
 	var ground_box: BoxMesh = ground_mesh.mesh as BoxMesh if ground_mesh != null else null
 	_assert_true(ground_box != null and ground_box.size.x >= 435.0 and ground_box.size.z >= 435.0, "Expanded 440m x 440m city ground verified")
@@ -288,6 +290,52 @@ func _run_tests() -> void:
 			event_bus.emit_signal("reset_requested")
 			await _step_physics(8)
 			_assert_true(not bool(muscle_car.call("is_driven")) and player.visible and game_mgr.get("active_vehicle") == null, "Reset cleanly exits non-starter Muscle V8 and restores player")
+
+	# 11. v0.10.0 Open-World Pillars: GPS Minimap, Citizens, Day/Night, Police Wanted Pursuit, Car Damage, Missions & Save
+	var ow_hud: Control = hud.call("get_open_world_hud") as Control
+	_assert_true(ow_hud != null and ow_hud.get_node_or_null("MinimapRadar") != null, "Live GPS MinimapRadar mounted in OpenWorldHUD")
+	var ped_mgr: Node3D = arena.call("get_pedestrian_manager") as Node3D
+	var peds: Array = ped_mgr.call("get_pedestrians") as Array if ped_mgr != null else []
+	_assert_true(peds.size() >= 8, "8 realistic Rocketbox citizens patrolling Novara sidewalks (count=%d)" % peds.size())
+	if not peds.is_empty():
+		var ped0: Node3D = peds[0] as Node3D
+		var p0_start: Vector3 = ped0.global_position
+		await _step_physics(60)
+		_assert_true(ped0.global_position.distance_to(p0_start) >= 0.6, "Walking citizen actively moves along sidewalk (moved=%.2fm)" % ped0.global_position.distance_to(p0_start))
+	var dn: Node = arena.call("get_day_night_cycle") as Node
+	_assert_true(dn != null, "DayNightCycle active")
+	if dn != null:
+		dn.call("set_time_hour", 22.5)
+		_assert_true(bool(dn.call("is_night")), "DayNightCycle switches cleanly to Night (22:30) with city lights")
+		dn.call("set_time_hour", 15.5)
+		_assert_true(not bool(dn.call("is_night")), "DayNightCycle restores Golden Afternoon (15:30)")
+	var wanted: Node = arena.call("get_wanted_system") as Node
+	_assert_true(wanted != null, "WantedSystem active")
+	if wanted != null and tm != null:
+		wanted.call("add_crime", 2, "اختبار مطاردة")
+		await _step_physics(6)
+		_assert_true(int(wanted.call("get_stars")) == 2 and bool(ow_hud.call("get_wanted_stars_visible")), "Wanted System raised 2 Stars & displayed flashing stars HUD")
+		_assert_true(int(tm.call("get_pursuing_police_count")) >= 1, "Police Cruisers entered active Pursuit AI (%d chasing)" % int(tm.call("get_pursuing_police_count")))
+		wanted.call("clear_wanted")
+		await _step_physics(4)
+		_assert_true(int(wanted.call("get_stars")) == 0 and not bool(ow_hud.call("get_wanted_stars_visible")), "Wanted Stars cleared cleanly & police returned to patrol")
+	# Vehicle damage & repair test
+	vehicle.call("apply_damage", 60.0)
+	_assert_true(float(vehicle.call("get_health")) <= 41.0, "Vehicle crash damage reduces HP (hp=%.1f)" % float(vehicle.call("get_health")))
+	vehicle.call("repair_vehicle")
+	_assert_true(float(vehicle.call("get_health")) >= 99.0, "Salim Garage repair restores vehicle HP to 100%%")
+	# Mission, Checkpoint, Cash Reward & Save System test
+	var missions: Node3D = arena.call("get_mission_manager") as Node3D
+	var save_sys: RefCounted = arena.call("get_save_system") as RefCounted
+	_assert_true(missions != null and save_sys != null, "MissionManager & SaveSystem initialized")
+	if missions != null and save_sys != null:
+		var cash_before: int = int(save_sys.get("cash"))
+		var m_target: Vector3 = missions.call("get_current_target_pos") as Vector3
+		_assert_true(m_target.length() > 5.0, "Active Arabic story mission beacon placed at %s" % str(m_target))
+		player.global_position = m_target
+		await _step_physics(8)
+		_assert_true(int(save_sys.get("cash")) > cash_before, "Reaching mission checkpoint awarded cash & persisted save ($%d -> $%d)" % [cash_before, int(save_sys.get("cash"))])
+		_assert_true(String(ow_hud.call("get_cash_text")) == ("$%d" % int(save_sys.get("cash"))), "HUD Cash counter synced (%s)" % String(ow_hud.call("get_cash_text")))
 	_finish()
 
 
@@ -422,7 +470,7 @@ func _bone_rot_range(anim: Animation, bone_name: String) -> float:
 
 func _finish() -> void:
 	if _failures.is_empty():
-		print("=== ALL v0.9.0 SMOKE TESTS PASSED ===")
+		print("=== ALL v0.10.0 SMOKE TESTS PASSED ===")
 		quit(0)
 	else:
 		print("=== SMOKE TESTS FAILED (%d) ===" % _failures.size())

@@ -32,6 +32,10 @@ var _headlight_mats: Array[StandardMaterial3D] = []
 var _police_red_mat: StandardMaterial3D = null
 var _police_blue_mat: StandardMaterial3D = null
 var _siren_phase: float = 0.0
+var _damage: VehicleDamage = null
+var _is_night_lights: bool = false
+var _pursuit_mode: bool = false
+var _was_ai_before_boarding: bool = false
 var _prev_compressions: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 var _drivetrain: VehicleDrivetrain = VehicleDrivetrain.new()
 var _wheelbase: float = 2.68
@@ -89,6 +93,11 @@ func _ready() -> void:
 	_headlight_mats = vis["headlight_mats"] as Array[StandardMaterial3D]
 	_police_red_mat = vis["police_red_mat"] as StandardMaterial3D
 	_police_blue_mat = vis["police_blue_mat"] as StandardMaterial3D
+	_damage = VehicleDamage.new()
+	_damage.name = "VehicleDamage"
+	add_child(_damage)
+	if not EventBus.time_of_day_changed.is_connected(_on_time_of_day_changed):
+		EventBus.time_of_day_changed.connect(_on_time_of_day_changed)
 	if interactable != null:
 		interactable.prompt_label = VehicleCatalog.get_prompt_label(archetype)
 		interactable.interacted.connect(_on_interacted)
@@ -125,12 +134,36 @@ func set_ai_controls(throttle: float, steer: float, handbrake: bool) -> void:
 ## Stops AI traffic cleanly when the player presses Enter Car so boarding is smooth.
 func stop_ai_for_boarding() -> void:
 	if _ai_active:
+		_was_ai_before_boarding = true
 		_ai_active = false
 		_ai_throttle = 0.0
 		_ai_steer = 0.0
 		_ai_handbrake = true
 		linear_velocity *= 0.15
 		angular_velocity *= 0.20
+
+func set_pursuit_mode(active: bool) -> void:
+	_pursuit_mode = active
+
+func is_in_pursuit() -> bool:
+	return _pursuit_mode and _ai_active
+
+func get_health() -> float:
+	return _damage.health if _damage != null else 100.0
+
+func apply_damage(amount: float) -> void:
+	if _damage != null:
+		_damage.apply_damage(amount, _is_driven)
+
+func repair_vehicle() -> void:
+	if _damage != null:
+		_damage.repair()
+	if _is_driven:
+		EventBus.vehicle_health_changed.emit(1.0, false)
+	EventBus.vehicle_repaired.emit(self)
+
+func _on_time_of_day_changed(_hour: float, is_night: bool) -> void:
+	_is_night_lights = is_night
 
 
 func set_door_open(is_left: bool, open_amount: float) -> void:
@@ -185,7 +218,8 @@ func _physics_process(delta: float) -> void:
 	var raw_throttle: float = 0.0
 	var raw_steer: float = 0.0
 	var handbrake_active: bool = false
-	var engine_active: bool = _is_driven or _ai_active
+	var disabled_engine: bool = _damage != null and _damage.is_disabled()
+	var engine_active: bool = (_is_driven or _ai_active) and not disabled_engine
 	if _is_driven:
 		raw_throttle = Input.get_axis("move_back", "move_forward")
 		raw_steer = Input.get_axis("move_right", "move_left")
@@ -309,13 +343,18 @@ func _physics_process(delta: float) -> void:
 	var braking: bool = engine_active and (_smoothed_throttle < -0.1 or handbrake_active)
 	for tm: StandardMaterial3D in _taillight_mats:
 		tm.emission_energy_multiplier = 4.4 if braking else (0.75 if engine_active else 0.25)
+	if _damage != null:
+		_damage.tick_velocity(linear_velocity, delta, _is_driven)
+	var head_energy: float = (4.8 if _is_night_lights else 2.4) if engine_active else (1.2 if _is_night_lights else 0.2)
 	for hm: StandardMaterial3D in _headlight_mats:
-		hm.emission_energy_multiplier = 2.4 if engine_active else 0.2
+		hm.emission_energy_multiplier = head_energy
 	if _police_red_mat != null and _police_blue_mat != null:
-		_siren_phase += delta * (7.5 if engine_active else 2.0)
+		var siren_rate: float = 12.0 if _pursuit_mode else (7.5 if engine_active else 2.2)
+		_siren_phase += delta * siren_rate
 		var red_on: bool = fmod(_siren_phase, 2.0) < 1.0
-		_police_red_mat.emission_energy_multiplier = 5.5 if (engine_active and red_on) else 0.4
-		_police_blue_mat.emission_energy_multiplier = 5.5 if (engine_active and not red_on) else 0.4
+		var siren_bright: bool = engine_active or _pursuit_mode
+		_police_red_mat.emission_energy_multiplier = 6.5 if (siren_bright and red_on) else 0.4
+		_police_blue_mat.emission_energy_multiplier = 6.5 if (siren_bright and not red_on) else 0.4
 
 	if _is_driven:
 		EventBus.vehicle_drivetrain_updated.emit(_drivetrain.rpm_norm, _drivetrain.gear, clampf(max_slip, 0.0, 1.0))
@@ -355,6 +394,13 @@ func enter_vehicle(_driver: Node3D) -> void:
 	if vehicle_camera != null:
 		vehicle_camera.set_active(true)
 	EventBus.player_entered_vehicle.emit(self)
+	if _damage != null:
+		EventBus.vehicle_health_changed.emit(_damage.get_health_ratio(), _damage.is_smoking())
+	if archetype == "police":
+		EventBus.crime_committed.emit(2, "سرقة سيارة شرطة")
+	elif _was_ai_before_boarding:
+		EventBus.crime_committed.emit(1, "الاستيلاء على سيارة من الشارع")
+	_was_ai_before_boarding = false
 
 
 func exit_vehicle() -> void:
@@ -452,6 +498,7 @@ func reset_to_transform(spawn_transform: Transform3D) -> void:
 	global_transform = spawn_transform
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
+	repair_vehicle()
 	_drivetrain.reset()
 	_smoothed_throttle = 0.0
 	_steer_input_sm = 0.0
