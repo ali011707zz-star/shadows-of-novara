@@ -115,6 +115,9 @@ func _spawn_parked_fleet() -> void:
 		["ParkedSedan_Downtown", "sedan", VehicleCatalog.SEDAN_COLORS[0], Vector3(16.0, 0.08, -74.0), 90.0],
 		["ParkedHatch_CentralPark", "hatch", VehicleCatalog.HATCH_COLORS[1], Vector3(74.0, 0.08, -26.0), 180.0],
 		["ParkedSedan_Industrial", "sedan", VehicleCatalog.SEDAN_COLORS[1], Vector3(-18.0, 0.08, 74.0), -90.0],
+		["ParkedMuscle_Marina", "muscle", Color.WHITE, Vector3(18.0, 0.08, 276.0), 90.0],
+		["ParkedPolice_Stadium", "police", Color.WHITE, Vector3(-178.0, 0.08, -224.0), 0.0],
+		["ParkedHatch_Uptown", "hatch", VehicleCatalog.HATCH_COLORS[4], Vector3(16.0, 0.08, -276.0), -90.0],
 	]
 	for sp: Array in specs:
 		var arch: String = String(sp[1])

@@ -6,6 +6,7 @@ extends Control
 const ARABIC_FONT: FontFile = preload("res://src/assets/fonts/IBMPlexSansArabic-SemiBold.ttf")
 
 var minimap: MinimapRadar = null
+var world_map: WorldMapOverlay = null
 var _cash_label: Label = null
 var _clock_btn: Button = null
 var _wanted_label: Label = null
@@ -36,6 +37,8 @@ func _ready() -> void:
 func bind_world_sources(traffic_mgr: Node3D, ped_mgr: Node3D, initial_cash: int) -> void:
 	if minimap != null:
 		minimap.bind_world_sources(traffic_mgr, ped_mgr)
+	if world_map != null:
+		world_map.bind_traffic_manager(traffic_mgr)
 	if _cash_label != null:
 		_cash_label.text = "$%d" % initial_cash
 
@@ -197,6 +200,11 @@ func _build_ui() -> void:
 	_dialogue_lbl.add_theme_color_override("font_color", Color(0.98, 0.96, 0.90))
 	_dialogue_panel.add_child(_dialogue_lbl)
 	center_col.add_child(_dialogue_panel)
+
+	# 4. Full-Screen Interactive City Map Overlay (opens when tapping MinimapRadar!)
+	world_map = WorldMapOverlay.new()
+	world_map.name = "WorldMapOverlay"
+	add_child(world_map)
 
 func _connect_signals() -> void:
 	EventBus.cash_changed.connect(_on_cash_changed)

@@ -18,6 +18,11 @@
 ## التحميل المباشر لملف الـ APK
 - https://github.com/ali011707zz-star/shadows-of-novara/releases/download/latest/ShadowsOfNovara-debug.apk
 
+## Recent Improvements (v0.11.0)
+- **Eye-Friendly Anti-Moiré Roads & Calm Ground Design**: Replaced noisy repeating asphalt with a custom Godot 4 anti-moiré smooth charcoal-slate asphalt shader (`eye_friendly_asphalt.gdshader`), non-overlapping zero-z-fighting intersections, muted dashed lane markings, warm stone curbs, glare-free matte sidewalks with anisotropic filtering, and calm Mediterranean base ground.
+- **Massive 720m × 720m City Expansion (7 Districts, 18 Drivable Vehicles)**: Nearly 3× larger world adding the Far South Mediterranean Seafront Marina & Corniche, North-West Grand Sports Stadium, Uptown Skyline, East Parkland Campus, and West Suburban Villas with a 2.24 km Outer Ring Highway.
+- **Mathematically Exact GPS Minimap + Interactive Tap-to-Pin Full Map & Fast Travel**: Fixed radar projection using exact 2D dot-product basis math (screen-forward = radar UP, true player/vehicle heading arrow), made the minimap tappable to open a full-screen interactive city map where tapping anywhere (or picking any district landmark) drops a 3D Cyan GPS Waypoint with 1-tap Fast Travel (`انتقال سريع`) cleanly snapped to safe ground.
+
 ## Recent Improvements (v0.10.0)
 - **Live Rotating GPS Minimap Radar**: Hardware-accelerated circular GTA-style radar displaying Novara's 440m road network, Central Park, Salim's Garage, all live vehicles (with flashing red/blue Police Pursuit blips), pedestrians, and pulsing golden mission waypoints.
 - **Walking Citizens & Dynamic Day/Night Cycle**: 8 animated Microsoft Rocketbox citizens patrolling Novara's sidewalks with varied outfits & panic-flee AI, paired with a full 24-hour Mediterranean Day/Night lighting cycle (plus 1-tap Sun/Moon clock toggle) that automatically lights building windows and vehicle headlights at night.

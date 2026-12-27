@@ -34,3 +34,9 @@ signal mission_completed(title: String, reward: int)
 signal dialogue_shown(speaker: String, text: String, duration: float)
 signal notification_toast(message: String, color: Color)
 signal crime_committed(severity: int, reason_ar: String)
+
+# v0.11.0 Interactive Full Map, Custom GPS Waypoint & Fast Travel
+signal map_toggle_requested()
+signal custom_waypoint_set(world_pos: Vector3)
+signal custom_waypoint_cleared()
+signal fast_travel_requested(world_pos: Vector3)

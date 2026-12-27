@@ -1,5 +1,5 @@
 extends SceneTree
-## Headless automated smoke test for Shadows of Novara v0.10.0.
+## Headless automated smoke test for Shadows of Novara v0.11.0.
 ## Verifies:
 ## - GEVP-inspired grounded 4-wheel car physics (sustained S-turn slalom: ZERO 2-wheelie!)
 ## - Realistic progressive hatchback acceleration (0->3s) & smooth cornering body roll
@@ -27,7 +27,7 @@ func _step_physics(frames: int) -> void:
 
 
 func _run_tests() -> void:
-	print("=== Shadows of Novara v0.10.0 Headless Smoke Test (Grounded GEVP Car + Roof-Clear Entry + Natural Run/Jump) ===")
+	print("=== Shadows of Novara v0.11.0 Headless Smoke Test (Grounded GEVP Car + Roof-Clear Entry + Natural Run/Jump) ===")
 
 	# 1. Core Project Settings
 	_assert_true(String(ProjectSettings.get_setting("rendering/renderer/rendering_method.mobile")) == "mobile", "Mobile renderer is 'mobile' (Vulkan)")
@@ -231,7 +231,7 @@ func _run_tests() -> void:
 	await _step_physics(4)
 	_assert_true(vehicle.linear_velocity.length() < 1.2, "Reset halted vehicle cleanly")
 
-	# 10. v0.10.0 Multi-District 440m City, All 5 Drivable Archetypes & Live Traffic AI
+	# 10. v0.11.0 Multi-District 440m City, All 5 Drivable Archetypes & Live Traffic AI
 	var ground_mesh: MeshInstance3D = arena.get_node_or_null("Ground/MeshInstance3D") as MeshInstance3D
 	var ground_box: BoxMesh = ground_mesh.mesh as BoxMesh if ground_mesh != null else null
 	_assert_true(ground_box != null and ground_box.size.x >= 435.0 and ground_box.size.z >= 435.0, "Expanded 440m x 440m city ground verified")
@@ -291,7 +291,7 @@ func _run_tests() -> void:
 			await _step_physics(8)
 			_assert_true(not bool(muscle_car.call("is_driven")) and player.visible and game_mgr.get("active_vehicle") == null, "Reset cleanly exits non-starter Muscle V8 and restores player")
 
-	# 11. v0.10.0 Open-World Pillars: GPS Minimap, Citizens, Day/Night, Police Wanted Pursuit, Car Damage, Missions & Save
+	# 11. v0.11.0 Open-World Pillars: GPS Minimap, Citizens, Day/Night, Police Wanted Pursuit, Car Damage, Missions & Save
 	var ow_hud: Control = hud.call("get_open_world_hud") as Control
 	_assert_true(ow_hud != null and ow_hud.get_node_or_null("MinimapRadar") != null, "Live GPS MinimapRadar mounted in OpenWorldHUD")
 	var ped_mgr: Node3D = arena.call("get_pedestrian_manager") as Node3D
@@ -336,6 +336,29 @@ func _run_tests() -> void:
 		await _step_physics(8)
 		_assert_true(int(save_sys.get("cash")) > cash_before, "Reaching mission checkpoint awarded cash & persisted save ($%d -> $%d)" % [cash_before, int(save_sys.get("cash"))])
 		_assert_true(String(ow_hud.call("get_cash_text")) == ("$%d" % int(save_sys.get("cash"))), "HUD Cash counter synced (%s)" % String(ow_hud.call("get_cash_text")))
+
+	# 12. v0.11.0 720m City, Eye-Friendly Asphalt Shader, Exact Minimap Heading & Interactive Fast Travel
+	_assert_true(ground_box != null and ground_box.size.x >= 715.0 and ground_box.size.z >= 715.0, "Expanded 720m x 720m 7-district city verified (%.0fm)" % ground_box.size.x)
+	var all_cars_v11: Array = tm.call("get_all_vehicles") as Array if tm != null else []
+	_assert_true(all_cars_v11.size() >= 18, "720m City hosts >= 18 full RaycastVehicles (actual=%d)" % all_cars_v11.size())
+	# Exact Minimap Projection Unit Check: Facing East (+X), a target 10m East MUST project UP (-Y), South (+Z) MUST project RIGHT (+X)!
+	var mm_script: Script = load("res://src/ui/minimap_radar.gd") as Script
+	var east_ahead: Vector2 = mm_script.call("project_world_to_radar", Vector3(10.0, 0.0, 0.0), Vector3.ZERO, Vector2(1.0, 0.0), Vector2(64.0, 64.0), 1.0) as Vector2
+	var south_right: Vector2 = mm_script.call("project_world_to_radar", Vector3(0.0, 0.0, 10.0), Vector3.ZERO, Vector2(1.0, 0.0), Vector2(64.0, 64.0), 1.0) as Vector2
+	_assert_true(absf(east_ahead.x - 64.0) < 0.01 and east_ahead.y < 55.0, "Minimap math exact: facing East, East target projects UP (%.1f, %.1f)" % [east_ahead.x, east_ahead.y])
+	_assert_true(south_right.x > 73.0 and absf(south_right.y - 64.0) < 0.01, "Minimap math exact: facing East, South target projects RIGHT (%.1f, %.1f)" % [south_right.x, south_right.y])
+	# Interactive Full Map: open -> drop custom GPS waypoint -> verify 3D Cyan Beacon -> Fast Travel -> verify player teleported!
+	var wmap: Control = ow_hud.get_node_or_null("WorldMapOverlay") as Control
+	var wp_beacon: Node3D = arena.call("get_waypoint_beacon") as Node3D
+	_assert_true(wmap != null and wp_beacon != null, "WorldMapOverlay & 3D Cyan WaypointBeacon ready")
+	if wmap != null and wp_beacon != null:
+		event_bus.emit_signal("map_toggle_requested")
+		_assert_true(wmap.visible, "Tapping Minimap toggles Full-Screen Interactive City Map open")
+		wmap.call("select_world_point", Vector3(0.0, 0.2, 276.0))
+		_assert_true(bool(wp_beacon.call("is_active")), "Selecting point on Interactive Map activates 3D Cyan GPS Waypoint")
+		wmap.call("trigger_fast_travel")
+		await _step_physics(4)
+		_assert_true(not wmap.visible and Vector2(player.global_position.x, player.global_position.z - 276.0).length() < 12.0, "Fast Travel cleanly teleported player to Far South Marina Corniche (z=%.1f)" % player.global_position.z)
 	_finish()
 
 
@@ -470,7 +493,7 @@ func _bone_rot_range(anim: Animation, bone_name: String) -> float:
 
 func _finish() -> void:
 	if _failures.is_empty():
-		print("=== ALL v0.10.0 SMOKE TESTS PASSED ===")
+		print("=== ALL v0.11.0 SMOKE TESTS PASSED ===")
 		quit(0)
 	else:
 		print("=== SMOKE TESTS FAILED (%d) ===" % _failures.size())
