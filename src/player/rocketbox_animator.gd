@@ -11,7 +11,6 @@ const CLIPS_TO_LOAD: Array[String] = ["idle", "idle_breathe", "walk", "walk_star
 static func setup_avatar(avatar_root: Node3D) -> AnimationPlayer:
 	if avatar_root == null:
 		return null
-
 	_fix_avatar_materials(avatar_root)
 
 	var bip: Node3D = avatar_root.get_node_or_null("Bip01") as Node3D
@@ -22,7 +21,6 @@ static func setup_avatar(avatar_root: Node3D) -> AnimationPlayer:
 	var src_packed: PackedScene = load(ANIM_SOURCE_PATH) as PackedScene
 	if src_packed == null:
 		return null
-
 	var src_root: Node = src_packed.instantiate()
 	var src_players: Array[Node] = src_root.find_children("*", "AnimationPlayer", true, false)
 	if src_players.is_empty():
@@ -41,8 +39,8 @@ static func setup_avatar(avatar_root: Node3D) -> AnimationPlayer:
 		var dst_anim: Animation = _convert_clip_in_place(src_anim, sk, bip_inv, bip_rot_inv)
 		if clip_name == "walk_start" or clip_name == "walk_stop":
 			dst_anim.loop_mode = Animation.LOOP_NONE
+		PoseHumanizer.add_finger_curl_tracks(dst_anim, sk, clip_name)
 		lib.add_animation(clip_name, dst_anim)
-
 	src_root.free()
 
 	# Add genuine Sprint, Jog, Jump, and Car Enter/Exit clips retargeted from Quaternius UAL1 (CC0).
@@ -87,14 +85,12 @@ static func _convert_clip_in_place(
 			if bname == "Bip01 Pelvis":
 				if ttype == Animation.TYPE_POSITION_3D:
 					var pos: Vector3 = kv as Vector3
-					# Strip horizontal root drift so movement stays locked to the collision capsule.
 					pos.x = 0.0
 					pos.z = 0.0
 					kv = bip_inv * pos
 				else:
 					kv = bip_rot_inv * (kv as Quaternion)
 			dst.track_insert_key(dti, kt, kv)
-
 	return dst
 
 

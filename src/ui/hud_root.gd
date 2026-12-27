@@ -1,15 +1,16 @@
 class_name HUDRoot
 extends CanvasLayer
-## Hosts OnFootHUD, DrivingHUD, locked-LTR safe-area margins, FPS counter, and reset button.
+## Hosts OnFootHUD, DrivingHUD, locked-LTR safe-area margins, minimal corner FPS readout,
+## and compact circular reset button with smooth HUD crossfade transitions.
 
 @onready var safe_margin: MarginContainer = $SafeMargin
 @onready var on_foot_hud: Control = $SafeMargin/OnFootHUD
 @onready var driving_hud: Control = $SafeMargin/DrivingHUD
-@onready var fps_label: Label = $SafeMargin/TopBar/StatsPanel/StatsLabel
-@onready var mode_label: Label = $SafeMargin/TopBar/ModePanel/ModeLabel
-@onready var reset_button: Button = $SafeMargin/TopBar/ResetButton
+@onready var fps_label: Label = $SafeMargin/TopBar/FpsBadge/FpsLabel
+@onready var reset_button: HudIconButton = $SafeMargin/TopBar/ResetButton
 
 var _stats_timer: float = 0.0
+var _fade_tween: Tween = null
 
 
 func _ready() -> void:
@@ -18,32 +19,43 @@ func _ready() -> void:
 	reset_button.pressed.connect(func() -> void: EventBus.reset_requested.emit())
 	EventBus.game_mode_changed.connect(_on_game_mode_changed)
 	_apply_safe_area_margins()
-	_on_game_mode_changed(int(GameManager.current_mode))
+	_apply_mode_immediate(int(GameManager.current_mode))
 
 
 func _process(delta: float) -> void:
 	_stats_timer += delta
-	if _stats_timer >= 0.25:
+	if _stats_timer >= 0.35:
 		_stats_timer = 0.0
-		var fps: int = Engine.get_frames_per_second()
-		var frame_ms: float = 1000.0 / maxf(float(fps), 1.0)
-		fps_label.text = "%d FPS (%.1f ms)" % [fps, frame_ms]
+		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+
+
+func _apply_mode_immediate(mode: int) -> void:
+	var driving: bool = mode == GameManager.Mode.DRIVING
+	on_foot_hud.visible = not driving
+	on_foot_hud.modulate.a = 0.0 if driving else 1.0
+	driving_hud.visible = driving
+	driving_hud.modulate.a = 1.0 if driving else 0.0
 
 
 func _on_game_mode_changed(new_mode: int) -> void:
 	var driving: bool = new_mode == GameManager.Mode.DRIVING
+	if _fade_tween != null and _fade_tween.is_valid():
+		_fade_tween.kill()
 	on_foot_hud.visible = not driving
 	driving_hud.visible = driving
-	mode_label.text = "الوضع: قيادة" if driving else "الوضع: مشي"
+	var target_hud: Control = driving_hud if driving else on_foot_hud
+	target_hud.modulate.a = 0.0
+	_fade_tween = create_tween()
+	_fade_tween.tween_property(target_hud, "modulate:a", 1.0, 0.18)
 
 
 func _apply_safe_area_margins() -> void:
 	var screen_size: Vector2i = DisplayServer.window_get_size()
 	var safe_rect: Rect2i = DisplayServer.get_display_safe_area()
-	var left: int = 24
-	var top: int = 14
-	var right: int = 24
-	var bottom: int = 16
+	var left: int = 20
+	var top: int = 12
+	var right: int = 20
+	var bottom: int = 14
 
 	if screen_size.x > 0 and screen_size.y > 0 and safe_rect.size.x > 0 and safe_rect.size.y > 0:
 		var viewport_size: Vector2 = get_viewport().get_visible_rect().size

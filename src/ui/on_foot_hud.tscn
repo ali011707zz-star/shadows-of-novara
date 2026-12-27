@@ -1,54 +1,7 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://src/ui/on_foot_hud.gd" id="1_onfoot"]
-
-[sub_resource type="StyleBoxFlat" id="Style_round"]
-bg_color = Color(0.06, 0.09, 0.13, 0.62)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(0.92, 0.74, 0.42, 0.72)
-corner_radius_top_left = 56
-corner_radius_top_right = 56
-corner_radius_bottom_right = 56
-corner_radius_bottom_left = 56
-
-[sub_resource type="StyleBoxFlat" id="Style_round_pressed"]
-bg_color = Color(0.88, 0.62, 0.24, 0.58)
-border_width_left = 3
-border_width_top = 3
-border_width_right = 3
-border_width_bottom = 3
-border_color = Color(1, 0.88, 0.6, 0.95)
-corner_radius_top_left = 56
-corner_radius_top_right = 56
-corner_radius_bottom_right = 56
-corner_radius_bottom_left = 56
-
-[sub_resource type="StyleBoxFlat" id="Style_interact"]
-bg_color = Color(0.11, 0.34, 0.4, 0.85)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(0.95, 0.79, 0.44, 0.92)
-corner_radius_top_left = 26
-corner_radius_top_right = 26
-corner_radius_bottom_right = 26
-corner_radius_bottom_left = 26
-
-[sub_resource type="StyleBoxFlat" id="Style_interact_pressed"]
-bg_color = Color(0.18, 0.48, 0.56, 0.92)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(1, 0.9, 0.62, 1)
-corner_radius_top_left = 26
-corner_radius_top_right = 26
-corner_radius_bottom_right = 26
-corner_radius_bottom_left = 26
+[ext_resource type="Script" path="res://src/ui/hud_icon_button.gd" id="2_iconbtn"]
 
 [node name="OnFootHUD" type="Control"]
 layout_mode = 3
@@ -88,10 +41,10 @@ anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -250.0
-offset_top = -235.0
-offset_right = -6.0
-offset_bottom = -6.0
+offset_left = -256.0
+offset_top = -238.0
+offset_right = -4.0
+offset_bottom = -4.0
 grow_horizontal = 0
 grow_vertical = 0
 mouse_filter = 2
@@ -99,42 +52,37 @@ mouse_filter = 2
 [node name="InteractButton" type="Button" parent="RightActions"]
 visible = false
 layout_mode = 1
-offset_left = 24.0
-offset_top = 8.0
-offset_right = 228.0
-offset_bottom = 66.0
+offset_left = 30.0
+offset_top = 42.0
+offset_right = 234.0
+offset_bottom = 96.0
 focus_mode = 0
-theme_override_font_sizes/font_size = 19
-theme_override_styles/normal = SubResource("Style_interact")
-theme_override_styles/hover = SubResource("Style_interact")
-theme_override_styles/pressed = SubResource("Style_interact_pressed")
-text = "دخول السيارة"
+theme_override_font_sizes/font_size = 17
+text = "دخول السيارة      "
+script = ExtResource("2_iconbtn")
+icon_kind = 3
+circular = false
+corner_radius = 26
 
 [node name="SprintButton" type="Button" parent="RightActions"]
 layout_mode = 1
-offset_left = 14.0
-offset_top = 122.0
-offset_right = 104.0
-offset_bottom = 212.0
+offset_left = 52.0
+offset_top = 148.0
+offset_right = 124.0
+offset_bottom = 220.0
 focus_mode = 0
 toggle_mode = true
-theme_override_font_sizes/font_size = 18
-theme_override_styles/normal = SubResource("Style_round")
-theme_override_styles/hover = SubResource("Style_round")
-theme_override_styles/pressed = SubResource("Style_round_pressed")
-text = "»
-ركض"
+script = ExtResource("2_iconbtn")
+icon_kind = 2
+circular = true
 
 [node name="JumpButton" type="Button" parent="RightActions"]
 layout_mode = 1
-offset_left = 126.0
-offset_top = 98.0
+offset_left = 144.0
+offset_top = 124.0
 offset_right = 232.0
-offset_bottom = 204.0
+offset_bottom = 212.0
 focus_mode = 0
-theme_override_font_sizes/font_size = 19
-theme_override_styles/normal = SubResource("Style_round")
-theme_override_styles/hover = SubResource("Style_round")
-theme_override_styles/pressed = SubResource("Style_round_pressed")
-text = "↑
-قفز"
+script = ExtResource("2_iconbtn")
+icon_kind = 1
+circular = true

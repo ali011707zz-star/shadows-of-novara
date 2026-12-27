@@ -1,24 +1,21 @@
 class_name DrivingHUD
 extends Control
-## Mobile driving HUD with multi-touch steering, throttle, brake/reverse,
-## handbrake drift, speedometer, and safe-zone exit button.
+## Mobile driving HUD with multi-touch steering pads, realistic gas/brake/handbrake pedals,
+## circular RPM tachometer + digital speedometer, and sleek upper-right exit icon.
 
-@onready var steer_left_btn: Button = $LeftControls/SteerLeftBtn
-@onready var steer_right_btn: Button = $LeftControls/SteerRightBtn
-@onready var gas_btn: Button = $RightControls/GasBtn
-@onready var brake_btn: Button = $RightControls/BrakeBtn
-@onready var handbrake_btn: Button = $RightControls/HandbrakeBtn
-@onready var exit_btn: Button = $ExitButton
-@onready var speed_label: Label = $SpeedPanel/SpeedLabel
+@onready var steer_left_btn: HudIconButton = $LeftControls/SteerLeftBtn
+@onready var steer_right_btn: HudIconButton = $LeftControls/SteerRightBtn
+@onready var gas_btn: HudIconButton = $RightControls/GasBtn
+@onready var brake_btn: HudIconButton = $RightControls/BrakeBtn
+@onready var handbrake_btn: HudIconButton = $RightControls/HandbrakeBtn
+@onready var exit_btn: HudIconButton = $ExitButton
+@onready var rpm_gauge: RpmGauge = $RpmGauge
 
 var _left_held: bool = false
 var _right_held: bool = false
 var _gas_held: bool = false
 var _brake_held: bool = false
 var _handbrake_held: bool = false
-
-
-var _current_gear: int = 1
 
 
 func _ready() -> void:
@@ -50,13 +47,12 @@ func _physics_process(_delta: float) -> void:
 	vehicle.call("set_touch_controls", throttle, steer, _handbrake_held)
 
 
-func _on_telemetry_updated(speed_kmh: float, is_reversing: bool, _is_handbraking: bool) -> void:
-	var gear_text: String = "R" if (is_reversing or _current_gear < 0) else ("N" if _current_gear == 0 else "D%d" % _current_gear)
-	speed_label.text = "%d كم/س  [%s]" % [roundi(speed_kmh), gear_text]
+func _on_telemetry_updated(speed_kmh: float, is_reversing: bool, is_handbraking: bool) -> void:
+	rpm_gauge.set_telemetry(speed_kmh, is_reversing, is_handbraking)
 
 
-func _on_drivetrain_updated(_rpm_norm: float, gear: int, _slip_ratio: float) -> void:
-	_current_gear = gear
+func _on_drivetrain_updated(rpm_norm: float, gear: int, _slip_ratio: float) -> void:
+	rpm_gauge.set_drivetrain(rpm_norm, gear)
 
 
 func _on_exit_pressed() -> void:

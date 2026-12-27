@@ -56,14 +56,12 @@ static func add_retargeted_clips(
 	var ual_packed: PackedScene = load(UAL_PATH) as PackedScene
 	if ual_packed == null or avatar_root == null or rb_bip == null or rb_sk == null:
 		return
-
 	var ual_root: Node3D = ual_packed.instantiate() as Node3D
 	var ual_sks: Array[Node] = ual_root.find_children("*", "Skeleton3D", true, false)
 	var ual_aps: Array[Node] = ual_root.find_children("*", "AnimationPlayer", true, false)
 	if ual_sks.is_empty() or ual_aps.is_empty():
 		ual_root.free()
 		return
-
 	var ual_sk: Skeleton3D = ual_sks[0] as Skeleton3D
 	var ual_ap: AnimationPlayer = ual_aps[0] as AnimationPlayer
 	var ual_root_xform: Transform3D = _compute_relative_transform(ual_sk, ual_root)
@@ -88,25 +86,25 @@ static func add_retargeted_clips(
 
 	var rb_rest_g: Dictionary = {}
 	var rb_rest_parent_g: Dictionary = {}
-	for bi: int in range(rb_sk.get_bone_count()):
-		var bname: String = rb_sk.get_bone_name(bi)
-		var gb: Basis = (rb_bip.transform.basis * rb_sk.get_bone_global_rest(bi).basis).orthonormalized()
-		rb_rest_g[bname] = gb.get_rotation_quaternion()
-		var pi: int = rb_sk.get_bone_parent(bi)
+	for i: int in range(rb_sk.get_bone_count()):
+		var bname: String = rb_sk.get_bone_name(i)
+		var g_xf: Transform3D = rb_bip.transform * rb_sk.get_bone_global_rest(i)
+		rb_rest_g[bname] = g_xf.basis.orthonormalized().get_rotation_quaternion()
+		var pi: int = rb_sk.get_bone_parent(i)
 		if pi >= 0:
-			var pb: Basis = (rb_bip.transform.basis * rb_sk.get_bone_global_rest(pi).basis).orthonormalized()
-			rb_rest_parent_g[bname] = pb.get_rotation_quaternion()
+			var pg_xf: Transform3D = rb_bip.transform * rb_sk.get_bone_global_rest(pi)
+			rb_rest_parent_g[bname] = pg_xf.basis.orthonormalized().get_rotation_quaternion()
 		else:
 			rb_rest_parent_g[bname] = bip_rot
 
-	var rb_idx_map: Dictionary = {}
-	var ual_idx_map: Dictionary = {}
-	var ual_rest_g_inv: Dictionary = {}
-	var tpose_align: Dictionary = {}
 	var ual_rest_cache: Dictionary = {}
 	for bi: int in range(ual_count):
 		_eval_bone_global(bi, -1.0, null, {}, {}, ual_parents, ual_rest_pos, ual_rest_rot, ual_root_xform, ual_rest_cache)
 
+	var ual_rest_g_inv: Dictionary = {}
+	var tpose_align: Dictionary = {}
+	var rb_idx_map: Dictionary = {}
+	var ual_idx_map: Dictionary = {}
 	for entry: Array in BONE_MAP:
 		var rname: String = String(entry[0])
 		var uname: String = String(entry[1])
@@ -129,7 +127,7 @@ static func add_retargeted_clips(
 				var rv: Vector3 = (rb_bip.transform * rb_sk.get_bone_global_rest(rci).origin) - (rb_bip.transform * rb_sk.get_bone_global_rest(ri).origin)
 				var uv: Vector3 = (ual_rest_cache[uci] as Transform3D).origin - (ual_rest_cache[ui] as Transform3D).origin
 				if rv.length_squared() > 0.0001 and uv.length_squared() > 0.0001:
-					align_q = _shortest_arc(rv.normalized(), uv.normalized())
+					align_q = PoseHumanizer.shortest_arc(rv.normalized(), uv.normalized())
 		tpose_align[rname] = align_q
 
 	var rb_pelvis_rest_y: float = (rb_bip.transform * rb_sk.get_bone_global_rest(rb_sk.find_bone("Bip01 Pelvis")).origin).y
@@ -180,7 +178,6 @@ static func _bake_clip_pure(
 	hip_scale: float,
 	rb_pelvis_rest_y: float
 ) -> Animation:
-	# Map bone index -> Animation track index (purely by bone subname).
 	var pos_tracks: Dictionary = {}
 	var rot_tracks: Dictionary = {}
 	for ti: int in range(src_anim.get_track_count()):
@@ -204,6 +201,7 @@ static func _bake_clip_pure(
 
 	var pelvis_pos_ti: int = dst.add_track(Animation.TYPE_POSITION_3D)
 	dst.track_set_path(pelvis_pos_ti, NodePath("Bip01/Skeleton3D:Bip01 Pelvis"))
+
 	var out_rot_tracks: Dictionary = {}
 	for entry: Array in BONE_MAP:
 		var rname: String = String(entry[0])
@@ -222,7 +220,6 @@ static func _bake_clip_pure(
 	var rf_ys: PackedFloat32Array = PackedFloat32Array()
 	var sample_times: PackedFloat32Array = PackedFloat32Array()
 
-	# Precompute rest bone aim directions in Rocketbox avatar space (+X=left, +Y=up, +Z=forward) for anatomical clamps.
 	var rb_dir_rest: Dictionary = {}
 	var rb_rest_g_inv: Dictionary = {}
 	var bip_xf: Transform3D = bip_inv.affine_inverse()
@@ -249,6 +246,7 @@ static func _bake_clip_pure(
 			sample_times.append(t)
 			lf_ys.append(_eval_bone_global(ual_lf_idx, t, src_anim, pos_tracks, rot_tracks, ual_parents, ual_rest_pos, ual_rest_rot, ual_root_xform, g_cache).origin.y)
 			rf_ys.append(_eval_bone_global(ual_rf_idx, t, src_anim, pos_tracks, rot_tracks, ual_parents, ual_rest_pos, ual_rest_rot, ual_root_xform, g_cache).origin.y)
+
 		var avatar_pelvis: Vector3 = Vector3(0.0, hips_g.origin.y * hip_scale, 0.0)
 		if src_name == "Walk" or src_name == "Sprint" or src_name == "Jog_Fwd":
 			avatar_pelvis.y = clampf(avatar_pelvis.y, rb_pelvis_rest_y - 0.14, rb_pelvis_rest_y + 0.12)
@@ -268,8 +266,7 @@ static func _bake_clip_pure(
 			var align_q: Quaternion = tpose_align[rname] as Quaternion
 			solved_g[rname] = (delta_g * align_q * (rb_rest_g[rname] as Quaternion)).normalized()
 
-		# Humanize stylized UAL1 Sprint/Jog elbow flare and Jump spider-arms/leg splay in avatar space.
-		_humanize_pose(src_name, t_norm, solved_g, rb_rest_g_inv, rb_dir_rest)
+		PoseHumanizer.humanize_pose(src_name, t_norm, solved_g, rb_rest_g_inv, rb_dir_rest)
 
 		for entry: Array in BONE_MAP:
 			var rname: String = String(entry[0])
@@ -288,124 +285,12 @@ static func _bake_clip_pure(
 			var local_q: Quaternion = (bip_rot_inv * target_g).normalized() if rname == "Bip01 Pelvis" else (parent_g.inverse() * target_g).normalized()
 			dst.track_insert_key(int(out_rot_tracks[rname]), t, local_q)
 
+	PoseHumanizer.add_finger_curl_tracks(dst, rb_sk, src_name)
+
 	if src_name == "Walk" or src_name == "Sprint" or src_name == "Jog_Fwd":
 		_add_footstep_method_track(dst, sample_times, lf_ys, rf_ys)
 
 	return dst
-
-
-static func _aim_bone_global(
-	solved_g: Dictionary,
-	rb_rest_g_inv: Dictionary,
-	rb_dir_rest: Dictionary,
-	rname: String,
-	desired_dir: Vector3,
-	blend: float = 1.0
-) -> void:
-	if not solved_g.has(rname) or not rb_dir_rest.has(rname):
-		return
-	var q_cur: Quaternion = solved_g[rname] as Quaternion
-	var d_cur: Vector3 = (q_cur * (rb_rest_g_inv[rname] as Quaternion) * (rb_dir_rest[rname] as Vector3)).normalized()
-	var d_tgt: Vector3 = d_cur.lerp(desired_dir.normalized(), blend).normalized()
-	if d_tgt.length_squared() < 0.0001:
-		return
-	solved_g[rname] = (_shortest_arc(d_cur, d_tgt) * q_cur).normalized()
-
-
-static func _get_bone_dir_global(
-	solved_g: Dictionary,
-	rb_rest_g_inv: Dictionary,
-	rb_dir_rest: Dictionary,
-	rname: String
-) -> Vector3:
-	var q_cur: Quaternion = solved_g[rname] as Quaternion
-	return (q_cur * (rb_rest_g_inv[rname] as Quaternion) * (rb_dir_rest[rname] as Vector3)).normalized()
-
-
-## Removes cartoon elbow flare from Sprint/Jog and spider-arms/leg splay from Jump clips.
-static func _humanize_pose(
-	src_name: String,
-	t_norm: float,
-	solved_g: Dictionary,
-	rb_rest_g_inv: Dictionary,
-	rb_dir_rest: Dictionary
-) -> void:
-	if src_name == "Sprint" or src_name == "Jog_Fwd":
-		var max_z: float = 0.72 if src_name == "Sprint" else 0.56
-		for side: float in [1.0, -1.0]:
-			var prefix: String = "Bip01 L " if side > 0.0 else "Bip01 R "
-			var u_name: String = prefix + "UpperArm"
-			var f_name: String = prefix + "Forearm"
-			if not solved_g.has(u_name) or not solved_g.has(f_name):
-				continue
-			var raw_u: Vector3 = _get_bone_dir_global(solved_g, rb_rest_g_inv, rb_dir_rest, u_name)
-			var swing_z: float = clampf(raw_u.z, -max_z, max_z)
-			var out_x: float = side * (0.16 if src_name == "Sprint" else 0.14)
-			var y_u: float = -sqrt(maxf(0.18, 1.0 - swing_z * swing_z - out_x * out_x))
-			var tgt_u: Vector3 = Vector3(out_x, y_u, swing_z).normalized()
-			_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, u_name, tgt_u, 1.0)
-			# Natural bent athletic elbow (~85-95 deg) pumping cleanly forward/up in sagittal plane.
-			var phase: float = clampf((swing_z + max_z) / (2.0 * max_z), 0.0, 1.0)
-			var y_f: float = lerpf(-0.26, 0.42 if src_name == "Sprint" else 0.24, phase)
-			var x_f: float = -side * lerpf(0.02, 0.12, phase)
-			var tgt_f: Vector3 = Vector3(x_f, y_f, 0.90).normalized()
-			_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, f_name, tgt_f, 1.0)
-	elif src_name == "Jump_Start":
-		var p: float = smoothstep(0.0, 0.65, t_norm)
-		for side: float in [1.0, -1.0]:
-			var prefix: String = "Bip01 L " if side > 0.0 else "Bip01 R "
-			var u_tgt: Vector3 = Vector3(side * 0.20, lerpf(-0.88, -0.58, p), lerpf(0.18, 0.78, p))
-			var f_tgt: Vector3 = Vector3(side * 0.10, lerpf(-0.32, 0.08, p), 0.94)
-			_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, prefix + "UpperArm", u_tgt, 1.0)
-			_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, prefix + "Forearm", f_tgt, 1.0)
-		_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L Thigh", Vector3(0.04, lerpf(-0.92, -0.74, p), lerpf(0.28, 0.66, p)), 1.0)
-		_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L Calf", Vector3(0.02, -0.84, lerpf(-0.22, -0.54, p)), 1.0)
-		_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R Thigh", Vector3(-0.04, -0.94, lerpf(-0.10, -0.32, p)), 1.0)
-		_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R Calf", Vector3(-0.02, -0.86, -0.50), 1.0)
-	elif src_name == "Jump":
-		var sway: float = sin(t_norm * TAU)
-		for side: float in [1.0, -1.0]:
-			var prefix: String = "Bip01 L " if side > 0.0 else "Bip01 R "
-			var u_tgt: Vector3 = Vector3(side * 0.24, -0.76 + 0.04 * side * sway, 0.58)
-			var f_tgt: Vector3 = Vector3(side * 0.12, -0.18 + 0.05 * side * sway, 0.97)
-			_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, prefix + "UpperArm", u_tgt, 1.0)
-			_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, prefix + "Forearm", f_tgt, 1.0)
-		_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L Thigh", Vector3(0.04, -0.80, 0.58 + 0.05 * sway), 1.0)
-		_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 L Calf", Vector3(0.02, -0.82, -0.56), 1.0)
-		_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R Thigh", Vector3(-0.04, -0.95, -0.28 - 0.04 * sway), 1.0)
-		_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, "Bip01 R Calf", Vector3(-0.02, -0.85, -0.52), 1.0)
-	elif src_name == "Jump_Land":
-		for side: float in [1.0, -1.0]:
-			var prefix: String = "Bip01 L " if side > 0.0 else "Bip01 R "
-			var raw_u: Vector3 = _get_bone_dir_global(solved_g, rb_rest_g_inv, rb_dir_rest, prefix + "UpperArm")
-			var u_clamped: Vector3 = Vector3(side * minf(absf(raw_u.x), 0.24), minf(raw_u.y, -0.70), maxf(raw_u.z, 0.22))
-			_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, prefix + "UpperArm", u_clamped, 1.0)
-			_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, prefix + "Forearm", Vector3(side * 0.08, -0.45, 0.88), 0.85)
-		for lprefix: String in ["Bip01 L ", "Bip01 R "]:
-			var raw_t: Vector3 = _get_bone_dir_global(solved_g, rb_rest_g_inv, rb_dir_rest, lprefix + "Thigh")
-			_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, lprefix + "Thigh", Vector3(clampf(raw_t.x, -0.09, 0.09), minf(raw_t.y, -0.74), clampf(raw_t.z, -0.35, 0.62)), 1.0)
-
-	# Align BOTH hands straight along their forearm axes across ALL clips (eliminates 55-79 deg broken wrists!)
-	# and twist palms inward toward the hips/thighs for Walk/Jog/Sprint/Jump (avoids flat paddle hands).
-	var lock_palm_inward: bool = src_name in ["Sprint", "Jog_Fwd", "Jump_Start", "Jump", "Jump_Land"]
-	for side: float in [1.0, -1.0]:
-		var prefix: String = "Bip01 L " if side > 0.0 else "Bip01 R "
-		var f_name: String = prefix + "Forearm"
-		var h_name: String = prefix + "Hand"
-		if solved_g.has(f_name) and solved_g.has(h_name) and rb_dir_rest.has(f_name) and rb_dir_rest.has(h_name):
-			var fore_dir: Vector3 = _get_bone_dir_global(solved_g, rb_rest_g_inv, rb_dir_rest, f_name)
-			_aim_bone_global(solved_g, rb_rest_g_inv, rb_dir_rest, h_name, fore_dir, 1.0)
-			if lock_palm_inward:
-				var q_h: Quaternion = solved_g[h_name] as Quaternion
-				var cur_up: Vector3 = (q_h * (rb_rest_g_inv[h_name] as Quaternion) * Vector3.UP).normalized()
-				var palm_cur: Vector3 = (q_h * (rb_rest_g_inv[h_name] as Quaternion) * Vector3(-side * 0.72, -0.68, 0.0)).normalized()
-				var palm_cur_p: Vector3 = palm_cur - fore_dir * palm_cur.dot(fore_dir)
-				var palm_tgt: Vector3 = Vector3(-side, 0.0, 0.0)
-				var palm_tgt_p: Vector3 = palm_tgt - fore_dir * palm_tgt.dot(fore_dir)
-				if palm_cur_p.length_squared() > 0.01 and palm_tgt_p.length_squared() > 0.01 and cur_up.length_squared() > 0.01:
-					var twist_q: Quaternion = _shortest_arc(palm_cur_p.normalized(), palm_tgt_p.normalized())
-					solved_g[h_name] = (twist_q * q_h).normalized()
-
 
 
 static func _add_footstep_method_track(
@@ -468,15 +353,3 @@ static func _compute_relative_transform(node: Node3D, root_ancestor: Node3D) -> 
 			xf = (cur as Node3D).transform * xf
 		cur = cur.get_parent()
 	return xf
-
-
-static func _shortest_arc(from_dir: Vector3, to_dir: Vector3) -> Quaternion:
-	var d: float = clampf(from_dir.dot(to_dir), -1.0, 1.0)
-	if d > 0.9999:
-		return Quaternion.IDENTITY
-	if d < -0.9999:
-		var ortho: Vector3 = Vector3.UP.cross(from_dir)
-		if ortho.length_squared() < 0.0001:
-			ortho = Vector3.RIGHT.cross(from_dir)
-		return Quaternion(ortho.normalized(), PI)
-	return Quaternion(from_dir.cross(to_dir).normalized(), acos(d)).normalized()

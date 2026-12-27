@@ -1,54 +1,8 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://src/ui/driving_hud.gd" id="1_drive"]
-
-[sub_resource type="StyleBoxFlat" id="Style_arrow"]
-bg_color = Color(0.06, 0.09, 0.13, 0.66)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(0.92, 0.74, 0.42, 0.78)
-corner_radius_top_left = 24
-corner_radius_top_right = 24
-corner_radius_bottom_right = 24
-corner_radius_bottom_left = 24
-
-[sub_resource type="StyleBoxFlat" id="Style_arrow_pressed"]
-bg_color = Color(0.88, 0.62, 0.24, 0.62)
-border_width_left = 3
-border_width_top = 3
-border_width_right = 3
-border_width_bottom = 3
-border_color = Color(1, 0.88, 0.6, 0.96)
-corner_radius_top_left = 24
-corner_radius_top_right = 24
-corner_radius_bottom_right = 24
-corner_radius_bottom_left = 24
-
-[sub_resource type="StyleBoxFlat" id="Style_exit"]
-bg_color = Color(0.42, 0.14, 0.12, 0.8)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(0.95, 0.66, 0.48, 0.85)
-corner_radius_top_left = 18
-corner_radius_top_right = 18
-corner_radius_bottom_right = 18
-corner_radius_bottom_left = 18
-
-[sub_resource type="StyleBoxFlat" id="Style_speed"]
-bg_color = Color(0.06, 0.09, 0.12, 0.78)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.92, 0.74, 0.42, 0.45)
-corner_radius_top_left = 14
-corner_radius_top_right = 14
-corner_radius_bottom_right = 14
-corner_radius_bottom_left = 14
+[ext_resource type="Script" path="res://src/ui/hud_icon_button.gd" id="2_iconbtn"]
+[ext_resource type="Script" path="res://src/ui/rpm_gauge.gd" id="3_rpm"]
 
 [node name="DrivingHUD" type="Control"]
 visible = false
@@ -68,37 +22,36 @@ layout_direction = 2
 anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
-offset_left = 8.0
-offset_top = -140.0
-offset_right = 246.0
-offset_bottom = -8.0
+offset_left = 4.0
+offset_top = -126.0
+offset_right = 240.0
+offset_bottom = -6.0
 grow_vertical = 0
 mouse_filter = 2
 
 [node name="SteerLeftBtn" type="Button" parent="LeftControls"]
 layout_mode = 0
-offset_top = 8.0
-offset_right = 108.0
-offset_bottom = 120.0
+offset_left = 4.0
+offset_top = 10.0
+offset_right = 110.0
+offset_bottom = 116.0
 focus_mode = 0
-theme_override_font_sizes/font_size = 52
-theme_override_styles/normal = SubResource("Style_arrow")
-theme_override_styles/hover = SubResource("Style_arrow")
-theme_override_styles/pressed = SubResource("Style_arrow_pressed")
-text = "←"
+script = ExtResource("2_iconbtn")
+icon_kind = 5
+circular = false
+corner_radius = 22
 
 [node name="SteerRightBtn" type="Button" parent="LeftControls"]
 layout_mode = 0
-offset_left = 126.0
-offset_top = 8.0
-offset_right = 234.0
-offset_bottom = 120.0
+offset_left = 124.0
+offset_top = 10.0
+offset_right = 230.0
+offset_bottom = 116.0
 focus_mode = 0
-theme_override_font_sizes/font_size = 52
-theme_override_styles/normal = SubResource("Style_arrow")
-theme_override_styles/hover = SubResource("Style_arrow")
-theme_override_styles/pressed = SubResource("Style_arrow_pressed")
-text = "→"
+script = ExtResource("2_iconbtn")
+icon_kind = 6
+circular = false
+corner_radius = 22
 
 [node name="RightControls" type="Control" parent="."]
 layout_mode = 1
@@ -108,88 +61,79 @@ anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -268.0
-offset_top = -196.0
-offset_right = -6.0
-offset_bottom = -8.0
+offset_left = -256.0
+offset_top = -220.0
+offset_right = -4.0
+offset_bottom = -6.0
 grow_horizontal = 0
 grow_vertical = 0
 mouse_filter = 2
 
 [node name="HandbrakeBtn" type="Button" parent="RightControls"]
 layout_mode = 0
-offset_left = 88.0
-offset_right = 250.0
-offset_bottom = 52.0
+offset_left = 64.0
+offset_top = 24.0
+offset_right = 124.0
+offset_bottom = 84.0
 focus_mode = 0
-theme_override_font_sizes/font_size = 17
-theme_override_styles/normal = SubResource("Style_arrow")
-theme_override_styles/hover = SubResource("Style_arrow")
-theme_override_styles/pressed = SubResource("Style_arrow_pressed")
-text = "انجراف"
+script = ExtResource("2_iconbtn")
+icon_kind = 9
+circular = true
+danger_tint = true
 
 [node name="BrakeBtn" type="Button" parent="RightControls"]
 layout_mode = 0
-offset_left = 8.0
-offset_top = 70.0
-offset_right = 114.0
-offset_bottom = 174.0
+offset_left = 44.0
+offset_top = 100.0
+offset_right = 140.0
+offset_bottom = 206.0
 focus_mode = 0
-theme_override_font_sizes/font_size = 50
-theme_override_styles/normal = SubResource("Style_arrow")
-theme_override_styles/hover = SubResource("Style_arrow")
-theme_override_styles/pressed = SubResource("Style_arrow_pressed")
-text = "↓"
+script = ExtResource("2_iconbtn")
+icon_kind = 8
+circular = false
+corner_radius = 20
+danger_tint = true
 
 [node name="GasBtn" type="Button" parent="RightControls"]
 layout_mode = 0
-offset_left = 132.0
-offset_top = 60.0
-offset_right = 250.0
-offset_bottom = 178.0
+offset_left = 154.0
+offset_top = 62.0
+offset_right = 244.0
+offset_bottom = 206.0
 focus_mode = 0
-theme_override_font_sizes/font_size = 54
-theme_override_styles/normal = SubResource("Style_arrow")
-theme_override_styles/hover = SubResource("Style_arrow")
-theme_override_styles/pressed = SubResource("Style_arrow_pressed")
-text = "↑"
+script = ExtResource("2_iconbtn")
+icon_kind = 7
+circular = false
+corner_radius = 20
 
 [node name="ExitButton" type="Button" parent="."]
 layout_mode = 1
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -132.0
-offset_top = 66.0
-offset_right = -6.0
-offset_bottom = 116.0
+offset_left = -58.0
+offset_top = 56.0
+offset_right = -4.0
+offset_bottom = 110.0
 grow_horizontal = 0
 focus_mode = 0
-theme_override_font_sizes/font_size = 18
-theme_override_styles/normal = SubResource("Style_exit")
-theme_override_styles/hover = SubResource("Style_exit")
-theme_override_styles/pressed = SubResource("Style_arrow_pressed")
-text = "خروج"
+script = ExtResource("2_iconbtn")
+icon_kind = 4
+circular = true
+danger_tint = true
 
-[node name="SpeedPanel" type="PanelContainer" parent="."]
+[node name="RpmGauge" type="Control" parent="."]
 layout_mode = 1
 anchors_preset = 7
 anchor_left = 0.5
 anchor_top = 1.0
 anchor_right = 0.5
 anchor_bottom = 1.0
-offset_left = -98.0
-offset_top = -72.0
-offset_right = 98.0
-offset_bottom = -18.0
+offset_left = -64.0
+offset_top = -134.0
+offset_right = 64.0
+offset_bottom = -6.0
 grow_horizontal = 2
 grow_vertical = 0
 mouse_filter = 2
-theme_override_styles/panel = SubResource("Style_speed")
-
-[node name="SpeedLabel" type="Label" parent="SpeedPanel"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 21
-text = "0 كم/س  [D]"
-horizontal_alignment = 1
-vertical_alignment = 1
+script = ExtResource("3_rpm")
