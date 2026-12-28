@@ -104,3 +104,6 @@ func _sync_fx() -> void:
 		_smoke.emitting = health < 55.0
 	if _sparks != null:
 		_sparks.emitting = health < 22.0
+
+func set_health_ratio(ratio: float) -> void:
+	health = clampf(ratio, 0.05, 1.0) * MAX_HEALTH

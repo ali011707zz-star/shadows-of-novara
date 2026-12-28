@@ -4,7 +4,7 @@
 [ext_resource type="Resource" path="res://src/vehicles/configs/salim_sedan.tres" id="2_cfg"]
 [ext_resource type="Script" path="res://src/core/interactable_component.gd" id="3_int"]
 [ext_resource type="Script" path="res://src/vehicles/vehicle_camera.gd" id="4_cam"]
-[ext_resource type="PackedScene" path="res://src/assets/private_proto/novara_hatch/novara_hatch.glb" id="5_car"]
+[ext_resource type="PackedScene" path="res://src/assets/cc_by/vinish_vehicles/electric-luxury-fastback.glb" id="5_car"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_body"]
 size = Vector3(1.86, 0.72, 4.35)
@@ -33,7 +33,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.32, 0.25)
 shape = SubResource("BoxShape3D_cabin")
 
 [node name="CarModel" parent="." instance=ExtResource("5_car")]
-transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, 0)
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0)
 
 [node name="WheelVisuals" type="Node3D" parent="."]
 
@@ -58,7 +58,7 @@ target_position = Vector3(0, -1.0, 0)
 [node name="InteractableComponent" type="Area3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.85, 0)
 script = ExtResource("3_int")
-prompt_label = "دخول السيارة"
+prompt_label = "قيادة فاستباك سليم"
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="InteractableComponent"]
 shape = SubResource("SphereShape3D_door")
@@ -83,4 +83,4 @@ margin = 0.3
 
 [node name="Camera3D" type="Camera3D" parent="VehicleCamera/SpringArm3D"]
 fov = 66.0
-far = 450.0
+far = 1600.0

@@ -1,9 +1,12 @@
 class_name TestArena
 extends Node3D
-## 720m x 720m Eye-Friendly Open-World City of Novara (v0.11.0):
-## 5 realistic Poly Haven PBR districts, 15 drivable vehicles (all 5 archetypes),
-## live AI traffic & Police Pursuit, 8 walking Rocketbox citizens, Day/Night cycle,
-## Vehicle Damage & Garage Repair, Arabic Story Missions, Cash Economy & GPS Minimap.
+## 2x2 km (2048m x 2048m) Streamed Berlin-Inspired Open-World City of Novara (v0.12.0):
+## - 8x8 (256m) WorldStreamer with async ResourceLoader, frame-budgeted instantiation (<=45/frame),
+##   Bayer-dither fade-in, HLOD distant skyline, and persistent WorldStateRegistry.
+## - 35 verified CC BY 4.0 vehicles across 14 categories + 12 low-poly distant LOD proxies.
+## - 18 diverse animated citizens (Rocketbox + all 8 rigged Vinish.dev characters).
+## - Graphics Quality Presets (Low/Medium/High), Toggleable Debug HUD, Day/Night, Police Chase,
+##   Arabic Missions, SaveSystem, 2x2km Interactive Map & Chunk-Safe Fast Travel.
 
 @onready var player: PlayerController = $Player
 @onready var vehicle: RaycastVehicle = $SalimSedan
@@ -17,35 +20,50 @@ var _player_spawn: Transform3D
 var _vehicle_spawn: Transform3D
 var _builder: NovaraBuilder = NovaraBuilder.new()
 var _save_system: SaveSystem = SaveSystem.new()
+var _world_streamer: WorldStreamer = null
 var _traffic_manager: TrafficManager = null
 var _pedestrian_manager: PedestrianManager = null
 var _day_night: DayNightCycle = null
 var _wanted_system: WantedSystem = null
 var _mission_manager: MissionManager = null
 var _waypoint_beacon: WaypointBeacon = null
+var _graphics_settings: GraphicsSettings = null
 
 func _ready() -> void:
 	_player_spawn = player.global_transform
 	_vehicle_spawn = vehicle.global_transform
 	_save_system.load_save()
-	_builder.build(city_root)
+
+	# 1. Build iconic central Salim's Garage Hub & starter plaza
+	_builder.build_hub_only(city_root)
 	_apply_planar_environment_pbr()
 
+	# 2. Initialize Traffic Manager (35-vehicle CC BY 4.0 catalog + live AI & police pursuit)
 	_traffic_manager = TrafficManager.new()
 	_traffic_manager.name = "TrafficManager"
 	vehicles_root.add_child(_traffic_manager)
 	_traffic_manager.setup(vehicle)
 
+	# 3. Initialize 2x2 km WorldStreamer (8x8 256m Berlin-inspired Novara chunks + HLOD skyline)
+	_world_streamer = WorldStreamer.new()
+	_world_streamer.name = "WorldStreamer"
+	city_root.add_child(_world_streamer)
+	_world_streamer.setup(Callable(_traffic_manager, "spawn_chunk_parked_vehicle"))
+
+	# 4. Initialize Diverse Animated Citizens (Rocketbox + 8 rigged Vinish.dev people)
 	_pedestrian_manager = PedestrianManager.new()
 	_pedestrian_manager.name = "PedestrianManager"
 	add_child(_pedestrian_manager)
 	_pedestrian_manager.setup()
+	_pedestrian_manager.bind_world_streamer(_world_streamer)
 
+	# 5. Initialize Day/Night Cycle (syncs sun, fog, hub windows & streamed chunk windows!)
 	_day_night = DayNightCycle.new()
 	_day_night.name = "DayNightCycle"
 	add_child(_day_night)
-	_day_night.setup(sun_light, world_env, _builder.get_material("window_lit") as StandardMaterial3D, _save_system.time_hour)
+	_day_night.setup(sun_light, world_env, _builder.get_material("window_lit") as StandardMaterial3D, _save_system.time_hour, _world_streamer)
 
+	# 6. Wanted, Missions, Waypoint Beacon & Mobile Graphics Presets
 	_wanted_system = WantedSystem.new()
 	_wanted_system.name = "WantedSystem"
 	add_child(_wanted_system)
@@ -60,11 +78,23 @@ func _ready() -> void:
 	_waypoint_beacon.name = "WaypointBeacon"
 	add_child(_waypoint_beacon)
 
+	_graphics_settings = GraphicsSettings.new()
+	_graphics_settings.name = "GraphicsSettings"
+	add_child(_graphics_settings)
+	_graphics_settings.setup(sun_light, _world_streamer, _traffic_manager, _pedestrian_manager, "medium", world_env)
+
 	if hud_root != null and hud_root.open_world_hud != null:
-		hud_root.open_world_hud.bind_world_sources(_traffic_manager, _pedestrian_manager, _save_system.cash)
+		hud_root.open_world_hud.bind_world_sources(_traffic_manager, _pedestrian_manager, _save_system.cash, _world_streamer, _graphics_settings)
 
 	EventBus.reset_requested.connect(_on_reset_requested)
 	EventBus.fast_travel_requested.connect(_on_fast_travel_requested)
+	EventBus.vehicle_delivery_requested.connect(_on_vehicle_delivery_requested)
+
+func get_world_streamer() -> WorldStreamer:
+	return _world_streamer
+
+func get_graphics_settings() -> GraphicsSettings:
+	return _graphics_settings
 
 func get_traffic_manager() -> TrafficManager:
 	return _traffic_manager
@@ -88,10 +118,10 @@ func get_waypoint_beacon() -> WaypointBeacon:
 	return _waypoint_beacon
 
 func _on_fast_travel_requested(world_pos: Vector3) -> void:
-	# Snap destination cleanly to nearest open road axis if tapped inside a building block!
-	var dest_x: float = world_pos.x
-	var dest_z: float = world_pos.z
-	var safe_pos: Vector3 = _find_safe_ground_pos(Vector3(dest_x, 0.0, dest_z))
+	# CRITICAL STREAMING SAFETY: Preload destination chunk & collisions BEFORE teleporting!
+	if _world_streamer != null:
+		_world_streamer.ensure_area_loaded(world_pos)
+	var safe_pos: Vector3 = _find_safe_ground_pos(Vector3(world_pos.x, 0.0, world_pos.z))
 	if GameManager.is_driving() and GameManager.active_vehicle != null and is_instance_valid(GameManager.active_vehicle):
 		var v: RigidBody3D = GameManager.active_vehicle
 		v.linear_velocity = Vector3.ZERO
@@ -101,33 +131,21 @@ func _on_fast_travel_requested(world_pos: Vector3) -> void:
 		player.velocity = Vector3.ZERO
 		player.global_position = Vector3(safe_pos.x, safe_pos.y + 0.08, safe_pos.z)
 	EventBus.custom_waypoint_cleared.emit()
-	EventBus.notification_toast.emit("تم الانتقال السريع بنجاح!", Color(0.26, 0.92, 1.0))
+	var dist_ar: String = _world_streamer.get_district_at(safe_pos) if _world_streamer != null else "نوفارا"
+	EventBus.notification_toast.emit("تم الانتقال السريع إلى %s!" % dist_ar, Color(0.26, 0.92, 1.0))
 
 func _find_safe_ground_pos(pos: Vector3) -> Vector3:
-	# Cast down from high above; if a roof (>2.0m) is hit, snap neatly to nearest avenue centerline!
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
-	var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(Vector3(pos.x, 70.0, pos.z), Vector3(pos.x, -2.0, pos.z), 1)
+	var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(Vector3(pos.x, 120.0, pos.z), Vector3(pos.x, -2.0, pos.z), 1)
 	var hit: Dictionary = space.intersect_ray(q)
 	if not hit.is_empty():
 		var hp: Vector3 = hit["position"] as Vector3
 		if hp.y <= 1.2:
 			return hp
-	# Building roof detected -> snap to nearest clean avenue!
-	var best_x: float = pos.x
-	var best_z: float = pos.z
-	var best_dx: float = 9999.0
-	for ax: float in NovaraBuilder.ROAD_AXES:
-		if absf(pos.x - ax) < best_dx:
-			best_dx = absf(pos.x - ax)
-			best_x = ax
-	var best_dz: float = 9999.0
-	for az: float in NovaraBuilder.ROAD_AXES:
-		if absf(pos.z - az) < best_dz:
-			best_dz = absf(pos.z - az)
-			best_z = az
-	if best_dx < best_dz:
-		return Vector3(best_x, 0.05, clampf(pos.z, -275.0, 275.0))
-	return Vector3(clampf(pos.x, -275.0, 275.0), 0.05, best_z)
+	# Building roof detected -> snap cleanly to nearest real 2x2 km road centerline!
+	if _world_streamer != null:
+		return _world_streamer.snap_to_nearest_road(pos)
+	return Vector3(clampf(pos.x, -1960.0, 1960.0), 0.05, clampf(pos.z, -1960.0, 1960.0))
 
 func _on_reset_requested() -> void:
 	if GameManager.active_vehicle != null and is_instance_valid(GameManager.active_vehicle):
@@ -136,6 +154,8 @@ func _on_reset_requested() -> void:
 			active_v.exit_vehicle()
 	elif vehicle.is_driven():
 		vehicle.exit_vehicle()
+	if _world_streamer != null:
+		_world_streamer.ensure_area_loaded(_player_spawn.origin)
 	player.reset_to_transform(_player_spawn)
 	vehicle.reset_to_transform(_vehicle_spawn)
 
@@ -148,8 +168,24 @@ func _apply_planar_environment_pbr() -> void:
 	var wall_mat: StandardMaterial3D = _builder.get_material("wall_beige") as StandardMaterial3D
 	if wall_mat != null:
 		var wm: StandardMaterial3D = wall_mat.duplicate() as StandardMaterial3D
-		wm.uv1_scale = Vector3(110.0, 1.0, 1.0)
+		wm.uv1_scale = Vector3(280.0, 1.0, 1.0)
 		for wn: String in ["WallNorth", "WallSouth", "WallWest", "WallEast"]:
 			var w_mi: MeshInstance3D = get_node_or_null(wn + "/MeshInstance3D") as MeshInstance3D
 			if w_mi != null:
 				w_mi.material_override = wm
+
+func _on_vehicle_delivery_requested(archetype: String) -> void:
+	if _traffic_manager == null:
+		return
+	var actor: Node3D = GameManager.active_vehicle if GameManager.is_driving() else player
+	var base_pos: Vector3 = actor.global_position if actor != null else Vector3.ZERO
+	var yaw: float = actor.rotation.y if actor != null else 0.0
+	var v: RaycastVehicle = _traffic_manager.deliver_vehicle(archetype, base_pos, yaw)
+	if v != null:
+		var lbl: String = VehicleCatalog.get_prompt_label(archetype).replace("قيادة ", "")
+		var vc: String = VehicleCatalog.get_vehicle_class(archetype)
+		if vc == "boat" and not SpecialVehiclePhysics.is_in_water_zone(base_pos):
+			EventBus.custom_waypoint_set.emit(v.global_position)
+			EventBus.notification_toast.emit("تم تجهيز %s في البحر عند الشاطئ!" % lbl, Color(0.24, 0.88, 1.0))
+		else:
+			EventBus.notification_toast.emit("تم توصيل %s أمامك مباشرة!" % lbl, Color(0.32, 0.96, 0.64))

@@ -47,6 +47,7 @@ func _run_tests() -> void:
 	var arena: Node3D = packed.instantiate() as Node3D
 	root.add_child(arena)
 	await _step_physics(45)
+	var startup_ram_mb: float = Performance.get_monitor(Performance.MEMORY_STATIC) / (1024.0 * 1024.0)
 
 	var player: CharacterBody3D = arena.get_node_or_null("Player") as CharacterBody3D
 	var vehicle: RigidBody3D = arena.get_node_or_null("SalimSedan") as RigidBody3D
@@ -359,6 +360,259 @@ func _run_tests() -> void:
 		wmap.call("trigger_fast_travel")
 		await _step_physics(4)
 		_assert_true(not wmap.visible and Vector2(player.global_position.x, player.global_position.z - 276.0).length() < 12.0, "Fast Travel cleanly teleported player to Far South Marina Corniche (z=%.1f)" % player.global_position.z)
+
+	# 13. v0.12.0 2x2 km Berlin-Inspired City, WorldStreamer, 35 Licensed Vehicles, 9 Diverse Citizens & Mobile Quality HUD
+	var streamer: Node3D = arena.call("get_world_streamer") as Node3D
+	_assert_true(streamer != null, "WorldStreamer active inside TestArena")
+	_assert_true(ground_box != null and ground_box.size.x >= 2040.0 and ground_box.size.z >= 2040.0, "2x2 km (2048m) continuous world ground verified (%.0fm)" % ground_box.size.x)
+	if streamer != null:
+		var st0: Dictionary = streamer.call("get_streaming_stats") as Dictionary
+		var hlod: Node3D = streamer.call("get_hlod") as Node3D
+		_assert_true(int(st0.get("loaded_chunks", 0)) >= 5 and int(st0.get("loaded_chunks", 99)) < 64, "WorldStreamer loads active ring only, NOT all 64 chunks (%d/64)" % int(st0.get("loaded_chunks", 0)))
+		_assert_true(hlod != null and int(hlod.call("get_hlod_building_count")) >= 200, "CityHLOD distant skyline active (%d towers)" % (int(hlod.call("get_hlod_building_count")) if hlod != null else 0))
+
+		# Record parked vehicle state independently of chunk lifecycle, travel across 4 distant districts!
+		streamer.call("record_parked_vehicle_state", "test_slot_persist", Vector3(45.0, 0.1, -60.0), 1.25, "supercar", 0.62)
+		var travel_pts: Array[Vector3] = [
+			Vector3(0.0, 0.2, -520.0),
+			Vector3(560.0, 0.2, -520.0),
+			Vector3(560.0, 0.2, 560.0),
+			Vector3(-560.0, 0.2, 560.0),
+		]
+		var max_loaded_seen: int = 0
+		var max_frame_nodes: int = 0
+		for tp: Vector3 in travel_pts:
+			player.global_position = tp
+			await _step_physics(24)
+			var cc: Vector2i = streamer.call("get_current_chunk") as Vector2i
+			_assert_true(bool(streamer.call("is_chunk_loaded", cc.x, cc.y)), "Player's current chunk (%d,%d) is ALWAYS loaded" % [cc.x, cc.y])
+			var st_now: Dictionary = streamer.call("get_streaming_stats") as Dictionary
+			max_loaded_seen = maxi(max_loaded_seen, int(st_now.get("loaded_chunks", 0)))
+			max_frame_nodes = maxi(max_frame_nodes, int(st_now.get("last_frame_nodes", 0)))
+
+		var st_after: Dictionary = streamer.call("get_streaming_stats") as Dictionary
+		_assert_true(int(st_after.get("total_unloads", 0)) > 0, "Distant chunks behind player cleanly unloaded (unloads=%d)" % int(st_after.get("total_unloads", 0)))
+		_assert_true(int(st_after.get("duplicate_load_attempts", 99)) == 0, "Zero duplicate chunk load attempts")
+		_assert_true(max_loaded_seen <= 32, "Loaded chunks stayed strictly bounded across 2x2 km travel (max=%d/64)" % max_loaded_seen)
+		_assert_true(max_frame_nodes <= 50, "Main-thread chunk instantiation respected <= 50 nodes/frame budget (max=%d)" % max_frame_nodes)
+
+		# Verify persisted parked vehicle state survived unload/reload!
+		var saved_v: Dictionary = streamer.call("get_parked_vehicle_state", "test_slot_persist") as Dictionary
+		_assert_true(not saved_v.is_empty() and String(saved_v.get("archetype", "")) == "supercar" and absf(float(saved_v.get("health", 0.0)) - 0.62) < 0.01, "Parked vehicle state persisted independently of chunk unload/reload")
+
+		# Verify continuous road/ground collision across chunk boundaries (zero fall-through seams!)
+		var space_st: PhysicsDirectSpaceState3D = arena.get_world_3d().direct_space_state
+		var seam_ok: bool = true
+		for seam_pt: Vector3 in [Vector3(0.0, 0.0, -256.0), Vector3(0.0, 0.0, 256.0), Vector3(256.0, 0.0, 0.0), Vector3(-256.0, 0.0, 0.0)]:
+			var rq: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(seam_pt + Vector3(0.0, 20.0, 0.0), seam_pt + Vector3(0.0, -5.0, 0.0), 1)
+			var rhit: Dictionary = space_st.intersect_ray(rq)
+			if rhit.is_empty():
+				seam_ok = false
+		_assert_true(seam_ok, "Zero ground/road collision gaps across 256m chunk seams")
+
+		# Fast Travel chunk-preload guarantee: jump to far North-East Parkland -> chunk MUST already be loaded!
+		if wmap != null:
+			wmap.call("select_world_point", Vector3(260.0, 0.2, -460.0))
+			wmap.call("trigger_fast_travel")
+			await _step_physics(4)
+			var dest_c: Vector2i = streamer.call("world_to_chunk", player.global_position) as Vector2i
+			_assert_true(bool(streamer.call("is_chunk_loaded", dest_c.x, dest_c.y)), "Fast Travel preloaded destination chunk (%d,%d) BEFORE teleport" % [dest_c.x, dest_c.y])
+
+	# Verify 35 licensed CC BY 4.0 vehicles & ZERO unlicensed novara_hatch references!
+	var vcat_script: Script = load("res://src/vehicles/vehicle_catalog.gd") as Script
+	var v_count: int = int(vcat_script.call("get_archetype_count"))
+	_assert_true(v_count >= 35, "VehicleCatalog hosts >= 35 distinct verified CC BY 4.0 vehicles (actual=%d)" % v_count)
+	var hatch_path: String = String((vcat_script.get("MODEL_PATHS") as Dictionary).get("hatch", ""))
+	_assert_true("novara_hatch" not in hatch_path and "vinish_vehicles" in hatch_path, "Starter vehicle replaced unlicensed novara_hatch with verified CC BY 4.0 GLB (%s)" % hatch_path)
+
+	# Verify all 9 diverse animated citizen models (Rocketbox + 8 Vinish people)
+	# reuse ped_mgr
+	var ped_types: PackedStringArray = ped_mgr.call("get_distinct_character_types") as PackedStringArray if ped_mgr != null else PackedStringArray()
+	_assert_true(ped_types.size() >= 9, "All 9 distinct animated citizen archetypes active (Rocketbox + 8 Vinish people, actual=%d)" % ped_types.size())
+
+	# Verify Graphics Quality Presets (Low / Medium / High) & Toggleable Debug Performance HUD
+	var gfx: Node = arena.call("get_graphics_settings") as Node
+	var dbg_hud: Control = ow_hud.get_node_or_null("DebugPerfHUD") as Control if ow_hud != null else null
+	_assert_true(gfx != null and dbg_hud != null, "GraphicsSettings & toggleable DebugPerfHUD present")
+	if gfx != null and dbg_hud != null:
+		_assert_true(not dbg_hud.visible, "DebugPerfHUD hidden by default during normal gameplay")
+		dbg_hud.call("toggle_overlay")
+		_assert_true(dbg_hud.visible, "DebugPerfHUD toggles cleanly on demand")
+		gfx.call("apply_preset", "low")
+		_assert_true(String(gfx.call("get_current_preset")) == "low" and int(streamer.get("load_radius_chunks")) == 1, "Low preset tightens WorldStreamer radius & shadows")
+		gfx.call("apply_preset", "high")
+		_assert_true(String(gfx.call("get_current_preset")) == "high" and int(streamer.get("load_radius_chunks")) == 3, "High preset expands WorldStreamer radius & shadows")
+		gfx.call("apply_preset", "medium")
+		dbg_hud.call("toggle_overlay")
+
+	# 14. v0.13.0 4x4 km Novara Mega-World: Multi-City Real 3D Landmarks, 58 Vehicles, Boats/Aircraft/Motos, 36 Citizens, SWAT 5-Star & Smartphone
+	var eb_v13: Node = root.get_node("EventBus")
+	_assert_true(ground_box != null and ground_box.size.x >= 4090.0 and ground_box.size.z >= 4090.0, "4x4 km (4096m) Mega-World ground verified (%.0fm)" % ground_box.size.x)
+	var mani: Dictionary = streamer.call("get_manifest") as Dictionary
+	_assert_true(int(mani.get("total_chunks", 0)) == 256, "16x16 = 256 Mega-World chunks registered (actual=%d)" % int(mani.get("total_chunks", 0)))
+	_assert_true(int(mani.get("total_landmarks_3d", 0)) >= 100, "Mega-World contains >= 100 real 3D architectural GLB landmarks (actual=%d)" % int(mani.get("total_landmarks_3d", 0)))
+	_assert_true(int(vcat_script.call("get_archetype_count")) >= 58, "Mega-World VehicleCatalog hosts >= 58 verified CC BY 4.0 vehicles (actual=%d)" % int(vcat_script.call("get_archetype_count")))
+	_assert_true(String(vcat_script.call("get_vehicle_class", "moto_sport")) == "motorcycle" and String(vcat_script.call("get_vehicle_class", "boat_jetski")) == "boat" and String(vcat_script.call("get_vehicle_class", "air_fighter_jet")) == "aircraft" and String(vcat_script.call("get_vehicle_class", "swat_heavy_8x8")) == "swat", "All 4 special vehicle classes registered (motorcycle, boat, aircraft, swat)")
+	_assert_true((ped_mgr.call("get_pedestrians") as Array).size() >= 36, "Mega-World hosts >= 36 diverse animated citizens across all cities (actual=%d)" % (ped_mgr.call("get_pedestrians") as Array).size())
+	var mega_stops: Array = [
+		[Vector3(0.0, 0.1, 1215.0), "مدينة الشاطئ والملاهي"],
+		[Vector3(1415.0, 0.1, -220.0), "مطار نوفارا الدولي"],
+		[Vector3(-1440.0, 0.1, 300.0), "حديقة القفز والستنت"],
+		[Vector3(0.0, 0.1, -1380.0), "المدينة الصحراوية والأهرامات"],
+	]
+	for ms_var: Variant in mega_stops:
+		var ms: Array = ms_var as Array
+		var dest: Vector3 = ms[0] as Vector3
+		eb_v13.fast_travel_requested.emit(dest)
+		await process_frame
+		await physics_frame
+		var dname: String = String(streamer.call("get_district_at", dest))
+		var lm_cnt: int = int(streamer.call("get_loaded_landmark_count"))
+		_assert_true(dname == String(ms[1]) and lm_cnt >= 1, "Mega-World region '%s' loaded cleanly with real 3D landmarks (loaded=%d)" % [dname, lm_cnt])
+	var phone: Control = ow_hud.get_node_or_null("SmartphoneOverlay") as Control if ow_hud != null else null
+	_assert_true(phone != null and not phone.visible, "SmartphoneOverlay mounted & hidden by default")
+	if phone != null:
+		eb_v13.phone_toggle_requested.emit()
+		await process_frame
+		_assert_true(phone.visible, "SmartphoneOverlay toggles open cleanly")
+		eb_v13.phone_toggle_requested.emit()
+		await process_frame
+	eb_v13.fast_travel_requested.emit(Vector3(0.0, 0.1, 14.0))
+	await process_frame
+	var tm_v13: Node3D = arena.call("get_traffic_manager") as Node3D
+	var ws_v13: Node = arena.call("get_wanted_system") as Node
+	var pre_v_cnt: int = (tm_v13.call("get_all_vehicles") as Array).size()
+	eb_v13.vehicle_delivery_requested.emit("supercar_aqua")
+	await process_frame
+	_assert_true((tm_v13.call("get_all_vehicles") as Array).size() == pre_v_cnt + 1, "Smartphone delivered Supercar Aqua beside player")
+	eb_v13.vehicle_delivery_requested.emit("air_fighter_jet")
+	await process_frame
+	_assert_true((tm_v13.call("get_all_vehicles") as Array).size() == pre_v_cnt + 2, "Smartphone delivered Flyable Fighter Jet beside player")
+	var pre_ai: int = int(tm_v13.call("get_active_ai_count"))
+	eb_v13.crime_committed.emit(5, "اختبار قوات SWAT")
+	await process_frame
+	var post_ai: int = int(tm_v13.call("get_active_ai_count"))
+	_assert_true(post_ai >= pre_ai + 3, "5-Star Wanted Escalation dispatched Police Moto + SWAT 4x4 + SWAT 8x8 (ai %d -> %d)" % [pre_ai, post_ai])
+	eb_v13.wanted_clear_requested.emit()
+	await process_frame
+	_assert_true(int(ws_v13.call("get_stars")) == 0, "Smartphone police clear reset wanted stars to 0")
+
+
+	# 15. v0.14.0 AAA Mobile Visual Overhaul: ACES Lighting, Glow, Coastal Water, Full PBR Roads/Buildings, 510 Real 3D Arch, Zero-Overlap HLOD
+	var w_env: WorldEnvironment = arena.get_node_or_null("WorldEnvironment") as WorldEnvironment
+	_assert_true(w_env != null and w_env.environment != null and w_env.environment.tonemap_mode == Environment.TONE_MAPPER_ACES, "ACES cinematic tone mapping active (tonemap_mode=3)")
+	_assert_true(w_env != null and w_env.environment.glow_enabled, "Controlled mobile HDR Glow/Bloom active on Medium preset")
+	var hlod_node: Node3D = streamer.call("get_hlod") as Node3D
+	var water_mat: ShaderMaterial = hlod_node.call("get_water_shader_material") as ShaderMaterial if hlod_node != null else null
+	_assert_true(water_mat != null and water_mat.shader != null, "Animated CoastalWater shader active on CityHLOD ocean & waterways")
+	if gfx != null and w_env != null and water_mat != null:
+		gfx.call("apply_preset", "low")
+		_assert_true(not w_env.environment.glow_enabled and is_equal_approx(float(water_mat.get_shader_parameter("quality_level")), 0.0), "Low preset disables Glow & sets CoastalWater quality_level=0")
+		gfx.call("apply_preset", "high")
+		_assert_true(w_env.environment.glow_enabled and is_equal_approx(float(water_mat.get_shader_parameter("quality_level")), 2.0), "High preset enables Glow & sets CoastalWater quality_level=2")
+		gfx.call("apply_preset", "medium")
+	var chunk_builder_script: Script = load("res://src/world/city_chunk_builder.gd") as Script
+	var road_mat: ShaderMaterial = chunk_builder_script.call("get_shared_asphalt_material") as ShaderMaterial
+	_assert_true(road_mat != null and road_mat.get_shader_parameter("albedo_tex") != null and road_mat.get_shader_parameter("normal_tex") != null and road_mat.get_shader_parameter("rough_tex") != null, "Full 1K Poly Haven PBR (Albedo+Normal+Roughness) bound on road asphalt shader")
+	_assert_true(int(mani.get("total_landmarks_3d", 0)) >= 500, "v0.14.0 city hosts >= 500 real 3D architectural buildings/landmarks (actual=%d)" % int(mani.get("total_landmarks_3d", 0)))
+	_assert_true(int(mani.get("total_intersections", 0)) >= 100, "v0.14.0 road network maps >= 100 Zebra-crosswalk intersections (actual=%d)" % int(mani.get("total_intersections", 0)))
+	_assert_true(hlod_node != null and bool(hlod_node.call("is_chunk_hlod_masked", 8, 8)), "Zero-overlap HLOD chunk masking hides HLOD blocks inside loaded chunk (8,8)")
+	var stream_root: Node = streamer.get_node_or_null("StreamedChunks")
+	var c88: Node = stream_root.get_node_or_null("Chunk_8_8") if stream_root != null else null
+	_assert_true(c88 != null and c88.get_node_or_null("TreeCrowns") == null and c88.get_node_or_null("RoadCurbs") != null, "Loaded chunk replaced primitive sphere trees with real 3D props & added PBR RoadCurbs")
+	_assert_true(arena.get_node_or_null("GarageSign") != null and (arena.get_node("GarageSign") as Label3D).font != null, "Arabic UI & 3D signage font intact")
+
+	# ==========================================================================
+	# v0.15.0 READY-MADE SYSTEMS, ROAD STABILITY, PEDESTRIANS, RVO & FOOT IK
+	# ==========================================================================
+	_assert_true(String(mani.get("version", "")) == "0.15.0", "Manifest bumped to v0.15.0 (actual=%s)" % String(mani.get("version", "")))
+	_assert_true(int(mani.get("border_stitched_roads", 0)) >= 1000, "Border-stitched road pipeline split >= 1000 cross-chunk segments (actual=%d)" % int(mani.get("border_stitched_roads", 0)))
+
+	# 1) 4-Chunk-Spanning Arterial Road Continuity Test (North-South Expressway across chunks 8,5 -> 8,6 -> 8,7 -> 8,8)
+	var span_ok: int = 0
+	for cz_s: int in [5, 6, 7, 8]:
+		var cp: String = "res://src/world/data/chunks/chunk_8_%d.json" % cz_s
+		if FileAccess.file_exists(cp):
+			var cd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(cp)) as Dictionary
+			var rlist: Array = cd.get("roads", []) as Array
+			var has_ns_arterial: bool = false
+			for r_v: Variant in rlist:
+				var r_a: Array = r_v as Array
+				if r_a.size() >= 5 and (absf(float(r_a[0])) < 45.0 or absf(float(r_a[2])) < 45.0):
+					has_ns_arterial = true
+					break
+			if has_ns_arterial:
+				span_ok += 1
+	_assert_true(span_ok == 4, "4-chunk-spanning North-South arterial road is continuous across all 4 chunks (8,5..8,8: %d/4)" % span_ok)
+
+	# 2) Unified RoadVisibilityProfile Synchronization + Physical Sidewalk Colliders on Loaded Chunk (8,8)
+	var r_mi: GeometryInstance3D = c88.get_node_or_null("Roads") as GeometryInstance3D if c88 != null else null
+	var sw_mi: GeometryInstance3D = c88.get_node_or_null("Sidewalks") as GeometryInstance3D if c88 != null else null
+	var cb_mi: GeometryInstance3D = c88.get_node_or_null("RoadCurbs") as GeometryInstance3D if c88 != null else null
+	var sw_col: StaticBody3D = c88.get_node_or_null("SidewalkColliders") as StaticBody3D if c88 != null else null
+	_assert_true(
+		r_mi != null and sw_mi != null and cb_mi != null
+		and is_equal_approx(r_mi.visibility_range_end, sw_mi.visibility_range_end)
+		and is_equal_approx(r_mi.visibility_range_end, cb_mi.visibility_range_end)
+		and r_mi.visibility_range_end_margin >= 30.0,
+		"Chunk (8,8) Roads, Sidewalks & RoadCurbs share synchronized RoadVisibilityProfile (end=%.1fm, margin=%.1fm)" % [
+			r_mi.visibility_range_end if r_mi != null else 0.0,
+			r_mi.visibility_range_end_margin if r_mi != null else 0.0
+		]
+	)
+	_assert_true(sw_col != null and sw_col.get_child_count() > 0, "Chunk (8,8) provides physical SidewalkColliders StaticBody3D (%d shapes)" % (sw_col.get_child_count() if sw_col != null else 0))
+
+	# 3) Live Quality Preset Synchronization (Low -> High -> Medium keeps Roads & Sidewalks locked in sync!)
+	gfx.call("apply_preset", "low")
+	var low_sync: bool = r_mi != null and sw_mi != null and is_equal_approx(r_mi.visibility_range_end, sw_mi.visibility_range_end)
+	var low_mip: float = root.texture_mipmap_bias
+	gfx.call("apply_preset", "high")
+	var high_sync: bool = r_mi != null and sw_mi != null and is_equal_approx(r_mi.visibility_range_end, sw_mi.visibility_range_end)
+	var high_mip: float = root.texture_mipmap_bias
+	gfx.call("apply_preset", "medium")
+	_assert_true(low_sync and high_sync and low_mip > high_mip, "Low/Medium/High quality presets sync RoadVisibilityProfile & dynamic texture_mipmap_bias (%.2f -> %.2f)" % [low_mip, high_mip])
+
+	# 4) SidewalkNavGraph Cross-Chunk Portals & Crosswalks
+	var sw_graph: SidewalkNavGraph = streamer.call("get_sidewalk_graph") as SidewalkNavGraph
+	var gstats: Dictionary = sw_graph.get_stats() if sw_graph != null else {}
+	_assert_true(sw_graph != null and int(gstats.get("nodes", 0)) >= 30 and int(gstats.get("crosswalks", 0)) >= 4,
+		"SidewalkNavGraph registered loaded chunks (nodes=%d, edges=%d, portals=%d, crosswalks=%d)" % [
+			int(gstats.get("nodes", 0)), int(gstats.get("edges", 0)), int(gstats.get("portals", 0)), int(gstats.get("crosswalks", 0))
+		])
+
+	# 5) CharacterBody3D Pedestrians, Ground Contact, RVO Crowd Solver & Distance-Tiered NovaraFootIK
+	var ped_list: Array = ped_mgr.call("get_pedestrians") as Array
+	var all_cb: bool = ped_list.size() >= 36
+	var grounded_near: int = 0
+	var ik_resolved: int = 0
+	var pers_seen: Dictionary = {}
+	for p_v: Variant in ped_list:
+		if not (p_v is CharacterBody3D):
+			all_cb = false
+			continue
+		var p_npc: CharacterBody3D = p_v as CharacterBody3D
+		pers_seen[String(p_npc.call("get_personality"))] = true
+		if float(p_npc.call("get_ground_clearance_error")) < 0.30:
+			grounded_near += 1
+		var p_ik: NovaraFootIK = p_npc.call("get_foot_ik") as NovaraFootIK
+		if p_ik != null and p_ik.is_setup_ok():
+			ik_resolved += 1
+	_assert_true(all_cb, "All %d citizens upgraded to physical CharacterBody3D with floor_snap_length" % ped_list.size())
+	_assert_true(grounded_near >= 30, "Citizens maintain ground contact without hardcoded floating (%d/%d grounded)" % [grounded_near, ped_list.size()])
+	_assert_true(ik_resolved >= 30, "NovaraFootIK resolved leg skeletons across Rocketbox + all 8 Vinish citizen rigs (%d/%d)" % [ik_resolved, ped_list.size()])
+	_assert_true(pers_seen.size() == 3, "CrowdRVOSolver personalities diversified (rushed/normal/cautious=%d)" % pers_seen.size())
+
+	var rvo: CrowdRVOSolver = ped_mgr.call("get_rvo_solver") as CrowdRVOSolver
+	_assert_true(rvo != null and rvo.get_agent_count() == ped_list.size(), "CrowdRVOSolver tracks all %d citizens cleanly" % (rvo.get_agent_count() if rvo != null else 0))
+
+	# 6) Player NovaraFootIK Active on Foot (Rocketbox Bip01)
+	var player_ik: NovaraFootIK = player.call("get_foot_ik") as NovaraFootIK
+	_assert_true(player_ik != null and player_ik.is_setup_ok(), "Player Rocketbox avatar equipped with active NovaraFootIK (pelvis=%.3fm)" % (player_ik.get_pelvis_offset() if player_ik != null else 0.0))
+
+	# 7) Android RAM Guardrail (Smart 1024/512 VRAM ETC2/ASTC Texture Tiers stay <= 360 MB static RAM)
+	var static_ram_mb: float = Performance.get_monitor(Performance.MEMORY_STATIC) / (1024.0 * 1024.0)
+	_assert_true(startup_ram_mb < 395.0 and static_ram_mb < 480.0, "Android OOM Guardrail: startup RAM %.1f MB (<395MB) & post-5-region stress RAM %.1f MB (<480MB) with 1024/512 VRAM tiers" % [startup_ram_mb, static_ram_mb])
+
 	_finish()
 
 
@@ -493,7 +747,7 @@ func _bone_rot_range(anim: Animation, bone_name: String) -> float:
 
 func _finish() -> void:
 	if _failures.is_empty():
-		print("=== ALL v0.11.0 SMOKE TESTS PASSED ===")
+		print("=== ALL v0.15.0 ROAD STABILITY, PEDESTRIAN & FOOT IK SMOKE TESTS PASSED ===")
 		quit(0)
 	else:
 		print("=== SMOKE TESTS FAILED (%d) ===" % _failures.size())

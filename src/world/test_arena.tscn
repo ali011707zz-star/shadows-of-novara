@@ -18,29 +18,44 @@ sky_material = SubResource("Sky_mat")
 background_mode = 2
 sky = SubResource("Sky_main")
 ambient_light_source = 3
-ambient_light_sky_contribution = 0.8
-tonemap_mode = 2
+ambient_light_sky_contribution = 0.82
+tonemap_mode = 3
+tonemap_exposure = 1.02
+tonemap_white = 6.0
+glow_enabled = true
+glow_intensity = 0.34
+glow_strength = 0.85
+glow_bloom = 0.08
+glow_blend_mode = 1
+glow_hdr_threshold = 1.18
+glow_hdr_scale = 1.8
 fog_enabled = true
-fog_light_color = Color(0.84, 0.8, 0.74, 1)
-fog_density = 0.0015
+fog_light_color = Color(0.76, 0.81, 0.86, 1)
+fog_density = 0.00042
+fog_aerial_perspective = 0.42
+fog_sky_affect = 0.45
+adjustment_enabled = true
+adjustment_brightness = 1.02
+adjustment_contrast = 1.06
+adjustment_saturation = 1.05
 
 [sub_resource type="BoxShape3D" id="Shape_ground"]
-size = Vector3(720, 1, 720)
+size = Vector3(4096, 1, 4096)
 
 [sub_resource type="BoxMesh" id="Mesh_ground"]
-size = Vector3(720, 1, 720)
+size = Vector3(4096, 1, 4096)
 
 [sub_resource type="BoxShape3D" id="Shape_wall_long"]
-size = Vector3(720, 4.0, 2)
+size = Vector3(4096, 6.0, 2)
 
 [sub_resource type="BoxMesh" id="Mesh_wall_long"]
-size = Vector3(720, 4.0, 2)
+size = Vector3(4096, 6.0, 2)
 
 [sub_resource type="BoxShape3D" id="Shape_wall_side"]
-size = Vector3(2, 4.0, 720)
+size = Vector3(2, 6.0, 4096)
 
 [sub_resource type="BoxMesh" id="Mesh_wall_side"]
-size = Vector3(2, 4.0, 720)
+size = Vector3(2, 6.0, 4096)
 
 [node name="TestArena" type="Node3D"]
 script = ExtResource("1_arena")
@@ -55,9 +70,10 @@ light_energy = 1.25
 shadow_enabled = true
 shadow_bias = 0.06
 shadow_normal_bias = 1.4
+shadow_blur = 1.5
 directional_shadow_mode = 1
-directional_shadow_max_distance = 82.0
-directional_shadow_fade_start = 0.75
+directional_shadow_max_distance = 85.0
+directional_shadow_fade_start = 0.78
 
 [node name="Ground" type="StaticBody3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
@@ -72,7 +88,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.08, 0)
 mesh = SubResource("Mesh_ground")
 
 [node name="WallNorth" type="StaticBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.0, -359)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.0, -2047)
 collision_layer = 1
 collision_mask = 0
 
@@ -83,7 +99,7 @@ shape = SubResource("Shape_wall_long")
 mesh = SubResource("Mesh_wall_long")
 
 [node name="WallSouth" type="StaticBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.0, 359)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.0, 2047)
 collision_layer = 1
 collision_mask = 0
 
@@ -94,7 +110,7 @@ shape = SubResource("Shape_wall_long")
 mesh = SubResource("Mesh_wall_long")
 
 [node name="WallWest" type="StaticBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -359, 2.0, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2047, 3.0, 0)
 collision_layer = 1
 collision_mask = 0
 
@@ -105,7 +121,7 @@ shape = SubResource("Shape_wall_side")
 mesh = SubResource("Mesh_wall_side")
 
 [node name="WallEast" type="StaticBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 359, 2.0, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2047, 3.0, 0)
 collision_layer = 1
 collision_mask = 0
 

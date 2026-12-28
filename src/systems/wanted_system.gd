@@ -21,6 +21,8 @@ func setup(traffic_mgr: Node3D, save_sys: SaveSystem) -> void:
 	_save_system = save_sys
 	if not EventBus.crime_committed.is_connected(_on_crime_committed):
 		EventBus.crime_committed.connect(_on_crime_committed)
+	if not EventBus.wanted_clear_requested.is_connected(_on_wanted_clear_requested):
+		EventBus.wanted_clear_requested.connect(_on_wanted_clear_requested)
 	if not EventBus.reset_requested.is_connected(clear_wanted):
 		EventBus.reset_requested.connect(clear_wanted)
 
@@ -117,3 +119,13 @@ func _trigger_busted() -> void:
 	EventBus.player_busted.emit(BAIL_COST)
 	EventBus.notification_toast.emit("تم القبض عليك! غرامة -$%d" % BAIL_COST, Color(1.0, 0.30, 0.28))
 	EventBus.reset_requested.emit()
+
+func _on_wanted_clear_requested() -> void:
+	if _stars <= 0:
+		EventBus.notification_toast.emit("لا توجد مطاردة شرطة حالياً!", Color(0.55, 0.85, 1.0))
+		return
+	if _save_system != null and _save_system.cash >= 200:
+		var nc: int = _save_system.add_cash(-200)
+		EventBus.cash_changed.emit(nc, -200)
+	clear_wanted()
+	EventBus.notification_toast.emit("تم إلغاء مطاردة الشرطة (-$200)!", Color(0.32, 0.92, 0.56))

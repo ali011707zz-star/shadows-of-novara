@@ -1,22 +1,15 @@
 class_name WorldMapOverlay
 extends Control
-## Full-screen Interactive City Map for the 720m x 720m City of Novara.
-## Tap anywhere on the map to drop a Custom GPS Waypoint, or select any District Landmark,
-## then tap "انتقال سريع" (Fast Travel) to jump there immediately or close to navigate by GPS!
+## Full-screen Interactive 2x2 km City Map for the 8-District City of Novara.
+## Renders the full Berlin-inspired Novara road network, waterways, parks, and landmarks directly
+## from city_manifest.json even when distant chunks are unloaded!
+## Supports tapping any location to drop a GPS waypoint and Fast Travel with chunk-preload safety.
 
 const ARABIC_FONT: FontFile = preload("res://src/assets/fonts/IBMPlexSansArabic-SemiBold.ttf")
-const WORLD_HALF: float = 355.0
-const ROAD_AXES: Array[float] = [-280.0, -170.0, -70.0, 0.0, 70.0, 170.0, 280.0]
-
-const LANDMARKS: Array = [
-	{"name": "مرآب سليم", "pos": Vector3(0.0, 0.2, -10.0), "col": Color(0.24, 0.90, 0.56)},
-	{"name": "الأبراج المالية", "pos": Vector3(0.0, 0.2, -104.0), "col": Color(0.55, 0.78, 1.0)},
-	{"name": "الحديقة الكبرى", "pos": Vector3(70.0, 0.2, -32.0), "col": Color(0.32, 0.88, 0.45)},
-	{"name": "الحي السكني", "pos": Vector3(-70.0, 0.2, 0.0), "col": Color(0.95, 0.80, 0.54)},
-	{"name": "الميناء الصناعي", "pos": Vector3(0.0, 0.2, 108.0), "col": Color(0.88, 0.62, 0.36)},
-	{"name": "الكورنيش البحري", "pos": Vector3(0.0, 0.2, 276.0), "col": Color(0.20, 0.84, 0.96)},
-	{"name": "الملعب الرياضي", "pos": Vector3(-170.0, 0.2, -225.0), "col": Color(0.42, 0.92, 0.55)},
-]
+const MANIFEST_PATH: String = "res://src/world/data/city_manifest.json"
+var _world_half: float = 2048.0
+var _grid_dim: int = 16
+var _biome_zones: Array = []
 
 var _traffic_manager: Node3D = null
 var _map_canvas: Control = null
@@ -28,10 +21,16 @@ var _has_mission_target: bool = false
 var _selected_pos: Vector3 = Vector3.ZERO
 var _has_selected: bool = false
 
+var _map_roads: Array = []
+var _map_parks: Array = []
+var _map_water: Array = []
+var _landmarks: Array = []
+
 func _ready() -> void:
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	_load_manifest()
 	_build_ui()
 	EventBus.map_toggle_requested.connect(toggle_map)
 	EventBus.mission_updated.connect(func(_t: String, _o: String, pos: Vector3, has_t: bool) -> void:
@@ -47,6 +46,20 @@ func _ready() -> void:
 		_has_selected = false
 		_sync_buttons()
 	)
+
+func _load_manifest() -> void:
+	if not FileAccess.file_exists(MANIFEST_PATH):
+		return
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(MANIFEST_PATH))
+	if parsed is Dictionary:
+		var d: Dictionary = parsed as Dictionary
+		_map_roads = d.get("map_roads", []) as Array
+		_map_parks = d.get("map_parks", []) as Array
+		_map_water = d.get("map_water", []) as Array
+		_landmarks = d.get("landmarks", []) as Array
+		_biome_zones = d.get("biome_zones", []) as Array
+		_world_half = float(d.get("half_world", 2048.0))
+		_grid_dim = int(d.get("grid_dim", 16))
 
 func bind_traffic_manager(tm: Node3D) -> void:
 	_traffic_manager = tm
@@ -68,7 +81,7 @@ func close_map() -> void:
 	visible = false
 
 func select_world_point(world_pos: Vector3) -> void:
-	var clamped: Vector3 = Vector3(clampf(world_pos.x, -335.0, 335.0), 0.2, clampf(world_pos.z, -335.0, 285.0))
+	var clamped: Vector3 = Vector3(clampf(world_pos.x, -(_world_half - 80.0), _world_half - 80.0), 0.2, clampf(world_pos.z, -(_world_half - 80.0), _world_half - 80.0))
 	_selected_pos = clamped
 	_has_selected = true
 	EventBus.custom_waypoint_set.emit(clamped)
@@ -96,129 +109,112 @@ func _make_style(bg: Color, border: Color, rad: int = 10) -> StyleBoxFlat:
 	return sb
 
 func _build_ui() -> void:
-	# Dim backdrop
-	var bg: ColorRect = ColorRect.new()
-	bg.color = Color(0.03, 0.05, 0.08, 0.86)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
+	var dim: ColorRect = ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.02, 0.04, 0.08, 0.84)
+	add_child(dim)
 
-	var margin: MarginContainer = MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_top", 16)
-	margin.add_theme_constant_override("margin_bottom", 16)
-	add_child(margin)
+	var frame: PanelContainer = PanelContainer.new()
+	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	frame.offset_left = 26.0
+	frame.offset_top = 18.0
+	frame.offset_right = -26.0
+	frame.offset_bottom = -18.0
+	frame.add_theme_stylebox_override("panel", _make_style(Color(0.06, 0.09, 0.14, 0.96), Color(0.32, 0.78, 1.0, 0.48), 14))
+	add_child(frame)
 
-	var root_hb: HBoxContainer = HBoxContainer.new()
-	root_hb.add_theme_constant_override("separation", 16)
-	margin.add_child(root_hb)
+	var root_vb: VBoxContainer = VBoxContainer.new()
+	root_vb.add_theme_constant_override("separation", 8)
+	frame.add_child(root_vb)
 
-	# Left/Main Interactive Square City Map Canvas
-	var map_frame: PanelContainer = PanelContainer.new()
-	map_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	map_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	map_frame.add_theme_stylebox_override("panel", _make_style(Color(0.06, 0.08, 0.12, 0.96), Color(0.45, 0.65, 0.85, 0.45), 14))
-	root_hb.add_child(map_frame)
+	var header: HBoxContainer = HBoxContainer.new()
+	header.add_theme_constant_override("separation", 10)
+	root_vb.add_child(header)
+
+	var close_btn: Button = Button.new()
+	close_btn.text = "✕ إغلاق"
+	close_btn.add_theme_font_override("font", ARABIC_FONT)
+	close_btn.add_theme_font_size_override("font_size", 14)
+	close_btn.add_theme_stylebox_override("normal", _make_style(Color(0.24, 0.10, 0.12, 0.9), Color(1.0, 0.36, 0.36, 0.6), 9))
+	close_btn.pressed.connect(close_map)
+	header.add_child(close_btn)
+
+	var title_lbl: Label = Label.new()
+	title_lbl.text = "خريطة مدينة نوفارا الكبرى (2×2 كم — 8 مناطق)"
+	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_lbl.add_theme_font_override("font", ARABIC_FONT)
+	title_lbl.add_theme_font_size_override("font_size", 16)
+	title_lbl.add_theme_color_override("font_color", Color(0.95, 0.98, 1.0))
+	header.add_child(title_lbl)
+
+	var body: HBoxContainer = HBoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 10)
+	root_vb.add_child(body)
 
 	_map_canvas = Control.new()
-	_map_canvas.name = "InteractiveMapCanvas"
+	_map_canvas.name = "MapCanvas"
 	_map_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_map_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_map_canvas.mouse_filter = Control.MOUSE_FILTER_STOP
 	_map_canvas.draw.connect(_on_draw_map)
 	_map_canvas.gui_input.connect(_on_map_gui_input)
-	map_frame.add_child(_map_canvas)
+	body.add_child(_map_canvas)
 
-	# Right Side Panel: Header, Quick District Jumps, Selected Coordinates & Action Buttons
-	var side: PanelContainer = PanelContainer.new()
-	side.custom_minimum_size = Vector2(238.0, 0.0)
-	side.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	side.add_theme_stylebox_override("panel", _make_style(Color(0.05, 0.08, 0.12, 0.95), Color(0.85, 0.92, 1.0, 0.22), 14))
-	root_hb.add_child(side)
+	# Side quick-landmark panel
+	var side_scroll: ScrollContainer = ScrollContainer.new()
+	side_scroll.custom_minimum_size = Vector2(185.0, 0.0)
+	side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(side_scroll)
 
-	var vb: VBoxContainer = VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 7)
-	side.add_child(vb)
+	var side_vb: VBoxContainer = VBoxContainer.new()
+	side_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	side_vb.add_theme_constant_override("separation", 5)
+	side_scroll.add_child(side_vb)
 
-	var title_lbl: Label = Label.new()
-	title_lbl.text = "خريطة مدينة نوفارا (720م)"
-	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_lbl.add_theme_font_override("font", ARABIC_FONT)
-	title_lbl.add_theme_font_size_override("font_size", 16)
-	title_lbl.add_theme_color_override("font_color", Color(1.0, 0.86, 0.36))
-	vb.add_child(title_lbl)
+	for lm_var: Variant in _landmarks:
+		var lm: Dictionary = lm_var as Dictionary
+		var pos_arr: Array = lm.get("pos", [0.0, 0.0]) as Array
+		var wp: Vector3 = Vector3(float(pos_arr[0]), 0.2, float(pos_arr[1]))
+		var b: Button = Button.new()
+		b.text = String(lm.get("name_ar", "معلم"))
+		b.add_theme_font_override("font", ARABIC_FONT)
+		b.add_theme_font_size_override("font_size", 12)
+		b.add_theme_stylebox_override("normal", _make_style(Color(0.10, 0.15, 0.22, 0.9), Color(0.32, 0.68, 0.92, 0.45), 8))
+		b.pressed.connect(func() -> void: select_world_point(wp))
+		side_vb.add_child(b)
+
+	# Bottom status & Fast Travel bar
+	var footer: HBoxContainer = HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 8)
+	root_vb.add_child(footer)
 
 	_status_lbl = Label.new()
-	_status_lbl.text = "اضغط على أي مكان لتحديد الوجهة"
-	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status_lbl.text = "اضغط على أي مكان بالخريطة لتحديد وجهة GPS أو الانتقال السريع"
+	_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status_lbl.add_theme_font_override("font", ARABIC_FONT)
-	_status_lbl.add_theme_font_size_override("font_size", 12)
-	_status_lbl.add_theme_color_override("font_color", Color(0.84, 0.92, 1.0, 0.88))
-	vb.add_child(_status_lbl)
+	_status_lbl.add_theme_font_size_override("font_size", 13)
+	_status_lbl.add_theme_color_override("font_color", Color(0.84, 0.90, 0.98))
+	footer.add_child(_status_lbl)
 
-	# Quick Landmark Buttons
-	var scroll: ScrollContainer = ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vb.add_child(scroll)
-	var lm_list: VBoxContainer = VBoxContainer.new()
-	lm_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lm_list.add_theme_constant_override("separation", 5)
-	scroll.add_child(lm_list)
+	_clear_btn = Button.new()
+	_clear_btn.text = "إزالة العلامة"
+	_clear_btn.disabled = true
+	_clear_btn.add_theme_font_override("font", ARABIC_FONT)
+	_clear_btn.add_theme_font_size_override("font_size", 13)
+	_clear_btn.add_theme_stylebox_override("normal", _make_style(Color(0.16, 0.18, 0.24, 0.9), Color(0.6, 0.7, 0.85, 0.4), 9))
+	_clear_btn.pressed.connect(func() -> void: EventBus.custom_waypoint_cleared.emit())
+	footer.add_child(_clear_btn)
 
-	for lm: Dictionary in LANDMARKS:
-		var btn: Button = Button.new()
-		btn.text = String(lm["name"])
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.add_theme_font_override("font", ARABIC_FONT)
-		btn.add_theme_font_size_override("font_size", 13)
-		btn.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
-		btn.add_theme_stylebox_override("normal", _make_style(Color(0.09, 0.13, 0.19, 0.92), (lm["col"] as Color) * Color(1, 1, 1, 0.55), 8))
-		btn.add_theme_stylebox_override("pressed", _make_style(Color(0.16, 0.24, 0.34, 0.98), lm["col"] as Color, 8))
-		var target_p: Vector3 = lm["pos"] as Vector3
-		btn.pressed.connect(func() -> void: select_world_point(target_p))
-		lm_list.add_child(btn)
-
-	# Primary Fast Travel Action Button
 	_fast_travel_btn = Button.new()
-	_fast_travel_btn.name = "FastTravelButton"
-	_fast_travel_btn.text = "انتقال سريع للموقع المحدد"
-	_fast_travel_btn.focus_mode = Control.FOCUS_NONE
+	_fast_travel_btn.text = "⚡ انتقال سريع"
 	_fast_travel_btn.disabled = true
 	_fast_travel_btn.add_theme_font_override("font", ARABIC_FONT)
 	_fast_travel_btn.add_theme_font_size_override("font_size", 14)
-	_fast_travel_btn.add_theme_color_override("font_color", Color(0.04, 0.10, 0.12))
-	_fast_travel_btn.add_theme_stylebox_override("normal", _make_style(Color(0.22, 0.88, 0.98), Color(0.65, 0.98, 1.0), 10))
-	_fast_travel_btn.add_theme_stylebox_override("disabled", _make_style(Color(0.14, 0.18, 0.24, 0.7), Color(0.35, 0.42, 0.52, 0.4), 10))
+	_fast_travel_btn.add_theme_stylebox_override("normal", _make_style(Color(0.10, 0.46, 0.62, 0.96), Color(0.32, 0.92, 1.0, 0.85), 9))
 	_fast_travel_btn.pressed.connect(trigger_fast_travel)
-	vb.add_child(_fast_travel_btn)
-
-	var bot_row: HBoxContainer = HBoxContainer.new()
-	bot_row.add_theme_constant_override("separation", 6)
-	vb.add_child(bot_row)
-
-	_clear_btn = Button.new()
-	_clear_btn.text = "مسح العلامة"
-	_clear_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_clear_btn.focus_mode = Control.FOCUS_NONE
-	_clear_btn.add_theme_font_override("font", ARABIC_FONT)
-	_clear_btn.add_theme_font_size_override("font_size", 12)
-	_clear_btn.add_theme_stylebox_override("normal", _make_style(Color(0.14, 0.16, 0.22), Color(0.55, 0.62, 0.72, 0.4), 8))
-	_clear_btn.pressed.connect(func() -> void: EventBus.custom_waypoint_cleared.emit())
-	bot_row.add_child(_clear_btn)
-
-	var close_btn: Button = Button.new()
-	close_btn.name = "CloseMapButton"
-	close_btn.text = "إغلاق ✕"
-	close_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	close_btn.focus_mode = Control.FOCUS_NONE
-	close_btn.add_theme_font_override("font", ARABIC_FONT)
-	close_btn.add_theme_font_size_override("font_size", 13)
-	close_btn.add_theme_color_override("font_color", Color(1.0, 0.88, 0.86))
-	close_btn.add_theme_stylebox_override("normal", _make_style(Color(0.42, 0.14, 0.16), Color(1.0, 0.42, 0.42, 0.65), 8))
-	close_btn.pressed.connect(close_map)
-	bot_row.add_child(close_btn)
+	footer.add_child(_fast_travel_btn)
 
 func _sync_buttons() -> void:
 	if _fast_travel_btn != null:
@@ -227,30 +223,25 @@ func _sync_buttons() -> void:
 		_clear_btn.disabled = not _has_selected
 	if _status_lbl != null:
 		if _has_selected:
-			var actor: Node3D = GameManager.active_vehicle if GameManager.is_driving() else GameManager.active_player
-			var dist_m: int = 0
-			if actor != null and is_instance_valid(actor):
-				dist_m = int(round(Vector2(actor.global_position.x - _selected_pos.x, actor.global_position.z - _selected_pos.z).length()))
-			_status_lbl.text = "تم تحديد الوجهة — المسافة: %d متر" % dist_m
+			_status_lbl.text = "الوجهة المحددة: (%.0f , %.0f) — اضغط انتقال سريع أو أغلق الخريطة لمتابعة السهم" % [_selected_pos.x, _selected_pos.z]
 		else:
-			_status_lbl.text = "اضغط على أي مكان في الخريطة لتحديد الوجهة"
+			_status_lbl.text = "اضغط على أي مكان بالخريطة لتحديد وجهة GPS أو الانتقال السريع"
 
 func _get_map_rect() -> Rect2:
-	var s: Vector2 = _map_canvas.size
-	var side_len: float = maxf(minf(s.x, s.y) - 16.0, 40.0)
-	var top_left: Vector2 = (s - Vector2(side_len, side_len)) * 0.5
-	return Rect2(top_left, Vector2(side_len, side_len))
+	var sz: Vector2 = _map_canvas.size
+	var side: float = maxf(minf(sz.x, sz.y) - 12.0, 100.0)
+	return Rect2((sz - Vector2(side, side)) * 0.5, Vector2(side, side))
 
 func _world_to_canvas(wp: Vector3, rect: Rect2) -> Vector2:
-	var u: float = (wp.x + WORLD_HALF) / (WORLD_HALF * 2.0)
-	var v: float = (wp.z + WORLD_HALF) / (WORLD_HALF * 2.0)
+	var u: float = (wp.x + _world_half) / (_world_half * 2.0)
+	var v: float = (wp.z + _world_half) / (_world_half * 2.0)
 	return rect.position + Vector2(u * rect.size.x, v * rect.size.y)
 
 func _canvas_to_world(cp: Vector2, rect: Rect2) -> Vector3:
-	var u: float = clampf((cp.x - rect.position.x) / maxf(rect.size.x, 1.0), 0.03, 0.97)
-	var v: float = clampf((cp.y - rect.position.y) / maxf(rect.size.y, 1.0), 0.03, 0.90)
-	var wx: float = u * (WORLD_HALF * 2.0) - WORLD_HALF
-	var wz: float = v * (WORLD_HALF * 2.0) - WORLD_HALF
+	var u: float = clampf((cp.x - rect.position.x) / maxf(rect.size.x, 1.0), 0.04, 0.96)
+	var v: float = clampf((cp.y - rect.position.y) / maxf(rect.size.y, 1.0), 0.04, 0.96)
+	var wx: float = u * (_world_half * 2.0) - _world_half
+	var wz: float = v * (_world_half * 2.0) - _world_half
 	return Vector3(wx, 0.2, wz)
 
 func _on_map_gui_input(event: InputEvent) -> void:
@@ -277,56 +268,71 @@ func _process(_delta: float) -> void:
 
 func _on_draw_map() -> void:
 	var rect: Rect2 = _get_map_rect()
-	# Base city landmass
-	_map_canvas.draw_rect(rect, Color(0.11, 0.14, 0.19, 1.0), true)
+	_map_canvas.draw_rect(rect, Color(0.10, 0.13, 0.18, 1.0), true)
 
-	# District Zones (North=Up, East=Right, South=Down, West=Left)
-	_draw_zone(rect, Vector2(-120, -120), Vector2(240, 100), Color(0.16, 0.22, 0.32, 0.9)) # Downtown North
-	_draw_zone(rect, Vector2(76, -64), Vector2(88, 128), Color(0.14, 0.36, 0.22, 0.9))    # East Central Park
-	_draw_zone(rect, Vector2(-262, -262), Vector2(74, 74), Color(0.16, 0.40, 0.24, 0.9))  # NW Stadium
-	_draw_zone(rect, Vector2(-345, 290), Vector2(690, 65), Color(0.10, 0.38, 0.56, 0.95)) # Far South Sea
+	# 8x8 Chunk subtle grid lines so player feels the vast 2x2 km scale
+	for i: int in range(1, _grid_dim):
+		var frac: float = float(i) / float(_grid_dim)
+		_map_canvas.draw_line(rect.position + Vector2(rect.size.x * frac, 0.0), rect.position + Vector2(rect.size.x * frac, rect.size.y), Color(1.0, 1.0, 1.0, 0.05), 1.0)
+		_map_canvas.draw_line(rect.position + Vector2(0.0, rect.size.y * frac), rect.position + Vector2(rect.size.x, rect.size.y * frac), Color(1.0, 1.0, 1.0, 0.05), 1.0)
 
-	# 720m Road Grid
-	for ax: float in ROAD_AXES:
-		var lw: float = 3.5 if absf(ax) >= 165.0 else 2.2
-		var col: Color = Color(0.56, 0.62, 0.70) if absf(ax) >= 165.0 else Color(0.42, 0.48, 0.56)
-		if absf(ax) < 1.0:
-			_map_canvas.draw_line(_world_to_canvas(Vector3(0, 0, -284), rect), _world_to_canvas(Vector3(0, 0, -70), rect), col, lw)
-			_map_canvas.draw_line(_world_to_canvas(Vector3(0, 0, -16), rect), _world_to_canvas(Vector3(0, 0, 284), rect), col, lw)
+	# Parks
+	for p_var: Variant in _map_parks:
+		var p: Array = p_var as Array
+		_draw_zone(rect, Vector2(float(p[0]) - float(p[2]) * 0.5, float(p[1]) - float(p[3]) * 0.5), Vector2(float(p[2]), float(p[3])), Color(0.16, 0.42, 0.24, 0.85))
+
+	# Biome Zones (Golden Desert, Riviera Beach, Airport Tarmac, Race Circuit, Stunt Plaza)
+	for bz_var: Variant in _biome_zones:
+		var bz: Array = bz_var as Array
+		var kind: String = String(bz[4])
+		var bcol: Color = Color(0.42, 0.36, 0.24, 0.55) if kind == "desert_sand" else (Color(0.68, 0.58, 0.34, 0.65) if kind == "beach_sand" else (Color(0.24, 0.26, 0.30, 0.72) if kind == "airport_apron" else Color(0.18, 0.36, 0.22, 0.62)))
+		_draw_zone(rect, Vector2(float(bz[0]) - float(bz[2]) * 0.5, float(bz[1]) - float(bz[3]) * 0.5), Vector2(float(bz[2]), float(bz[3])), bcol)
+	# Waterways, Bay Channel & Southern Ocean
+	for w_var: Variant in _map_water:
+		var w: Array = w_var as Array
+		if w.size() >= 5 and float(w[4]) == 0.0 and float(w[2]) >= 100.0:
+			_draw_zone(rect, Vector2(float(w[0]) - float(w[2]) * 0.5, float(w[1]) - float(w[3]) * 0.5), Vector2(float(w[2]), float(w[3])), Color(0.08, 0.42, 0.62, 0.92))
 		else:
-			_map_canvas.draw_line(_world_to_canvas(Vector3(ax, 0, -284), rect), _world_to_canvas(Vector3(ax, 0, 284), rect), col, lw)
-	for az: float in ROAD_AXES:
-		var lw: float = 3.5 if absf(az) >= 165.0 else 2.2
-		var col: Color = Color(0.56, 0.62, 0.70) if absf(az) >= 165.0 else Color(0.42, 0.48, 0.56)
-		_map_canvas.draw_line(_world_to_canvas(Vector3(-284, 0, az), rect), _world_to_canvas(Vector3(284, 0, az), rect), col, lw)
+			var a: Vector2 = _world_to_canvas(Vector3(float(w[0]), 0.0, float(w[1])), rect)
+			var b: Vector2 = _world_to_canvas(Vector3(float(w[2]), 0.0, float(w[3])), rect)
+			_map_canvas.draw_line(a, b, Color(0.12, 0.48, 0.68, 0.90), 5.0, true)
 
-	# District Landmarks
-	for lm: Dictionary in LANDMARKS:
-		var p: Vector2 = _world_to_canvas(lm["pos"] as Vector3, rect)
-		_map_canvas.draw_circle(p, 4.5, lm["col"] as Color)
+	# Real 2x2 km Berlin-derived Novara Road Network
+	for r_var: Variant in _map_roads:
+		var rd: Array = r_var as Array
+		var a: Vector2 = _world_to_canvas(Vector3(float(rd[0]), 0.0, float(rd[1])), rect)
+		var b: Vector2 = _world_to_canvas(Vector3(float(rd[2]), 0.0, float(rd[3])), rect)
+		var rkind: String = String(rd[5])
+		var lw: float = 2.6 if (rkind == "highway" or rkind == "primary") else 1.2
+		var col: Color = Color(0.62, 0.68, 0.78, 0.90) if lw > 2.0 else Color(0.42, 0.48, 0.58, 0.65)
+		_map_canvas.draw_line(a, b, col, lw, true)
+
+	# Landmarks
+	for lm_var: Variant in _landmarks:
+		var lm: Dictionary = lm_var as Dictionary
+		var pos_arr: Array = lm.get("pos", [0.0, 0.0]) as Array
+		var p: Vector2 = _world_to_canvas(Vector3(float(pos_arr[0]), 0.0, float(pos_arr[1])), rect)
+		_map_canvas.draw_circle(p, 4.2, Color(0.28, 0.90, 0.62))
 
 	# Live Vehicles
 	if _traffic_manager != null and _traffic_manager.has_method("get_vehicle_blips"):
 		var blips: Array = _traffic_manager.call("get_vehicle_blips") as Array
-		for b: Variant in blips:
-			var bd: Dictionary = b as Dictionary
+		for b_var: Variant in blips:
+			var bd: Dictionary = b_var as Dictionary
 			var p: Vector2 = _world_to_canvas(bd["pos"] as Vector3, rect)
 			var arch: String = String(bd.get("archetype", "hatch"))
-			_map_canvas.draw_circle(p, 3.2 if arch == "police" else 2.4, Color(0.32, 0.66, 1.0) if arch == "police" else Color(0.82, 0.88, 0.96, 0.8))
+			_map_canvas.draw_circle(p, 3.0 if arch == "police" else 2.2, Color(0.32, 0.66, 1.0) if arch == "police" else Color(0.84, 0.90, 0.98, 0.8))
 
-	# Mission Objective Pin (Gold)
 	if _has_mission_target:
 		var mp: Vector2 = _world_to_canvas(_mission_target, rect)
-		_map_canvas.draw_circle(mp, 6.0, Color(1.0, 0.82, 0.18))
-		_map_canvas.draw_arc(mp, 9.5, 0.0, TAU, 20, Color(1.0, 0.90, 0.36, 0.8), 1.8)
+		_map_canvas.draw_circle(mp, 5.8, Color(1.0, 0.82, 0.18))
+		_map_canvas.draw_arc(mp, 9.2, 0.0, TAU, 20, Color(1.0, 0.90, 0.36, 0.8), 1.8)
 
-	# Selected Custom GPS Waypoint Pin (Cyan)
 	if _has_selected:
 		var sp: Vector2 = _world_to_canvas(_selected_pos, rect)
-		_map_canvas.draw_circle(sp, 6.5, Color(0.18, 0.92, 1.0))
-		_map_canvas.draw_arc(sp, 11.0, 0.0, TAU, 22, Color(0.30, 0.96, 1.0, 0.85), 2.0)
+		_map_canvas.draw_circle(sp, 6.2, Color(0.18, 0.92, 1.0))
+		_map_canvas.draw_arc(sp, 10.5, 0.0, TAU, 22, Color(0.30, 0.96, 1.0, 0.85), 2.0)
 
-	# Exact Player Position & World-Heading Arrow (North = Up!)
 	var actor: Node3D = GameManager.active_vehicle if GameManager.is_driving() else GameManager.active_player
 	if actor != null and is_instance_valid(actor):
 		var ap: Vector2 = _world_to_canvas(actor.global_position, rect)
@@ -340,7 +346,7 @@ func _on_draw_map() -> void:
 		var ca: float = cos(ang)
 		var sa: float = sin(ang)
 		var tri: PackedVector2Array = PackedVector2Array()
-		for pt: Vector2 in [Vector2(0, -10), Vector2(6.5, 7), Vector2(0, 3), Vector2(-6.5, 7)]:
+		for pt: Vector2 in [Vector2(0, -9), Vector2(6, 6), Vector2(0, 2.5), Vector2(-6, 6)]:
 			tri.append(ap + Vector2(pt.x * ca - pt.y * sa, pt.x * sa + pt.y * ca))
 		_map_canvas.draw_colored_polygon(tri, Color(1.0, 1.0, 1.0))
 		if _has_selected:

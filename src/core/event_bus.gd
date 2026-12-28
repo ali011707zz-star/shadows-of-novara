@@ -40,3 +40,15 @@ signal map_toggle_requested()
 signal custom_waypoint_set(world_pos: Vector3)
 signal custom_waypoint_cleared()
 signal fast_travel_requested(world_pos: Vector3)
+
+# v0.12.0 World Streaming, Graphics Presets & Debug Performance HUD
+signal chunk_loaded(cx: int, cz: int)
+signal chunk_unloaded(cx: int, cz: int)
+signal graphics_quality_changed(preset_name: String)
+signal debug_overlay_toggled(is_visible: bool)
+
+# v0.13.0 Mega-World Smartphone, Vehicle Delivery & Street Races
+signal phone_toggle_requested()
+signal vehicle_delivery_requested(archetype: String)
+signal race_challenge_requested(race_id: String)
+signal wanted_clear_requested()

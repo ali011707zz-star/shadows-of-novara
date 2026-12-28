@@ -11,9 +11,11 @@ var _is_night: bool = false
 var _sun: DirectionalLight3D = null
 var _world_env: WorldEnvironment = null
 var _window_lit_mat: StandardMaterial3D = null
+var _streamer: Node3D = null
 var _emit_accum: float = 0.0
 
-func setup(sun: DirectionalLight3D, world_env: WorldEnvironment, window_lit_mat: StandardMaterial3D, start_hour: float = 15.5) -> void:
+func setup(sun: DirectionalLight3D, world_env: WorldEnvironment, window_lit_mat: StandardMaterial3D, start_hour: float = 15.5, streamer: Node3D = null) -> void:
+	_streamer = streamer
 	_sun = sun
 	_world_env = world_env
 	_window_lit_mat = window_lit_mat
@@ -77,14 +79,18 @@ func _apply_lighting(force_emit: bool) -> void:
 		var env: Environment = _world_env.environment
 		env.background_energy_multiplier = lerpf(0.20, 1.08, day_factor)
 		env.ambient_light_energy = lerpf(0.32, 1.05, day_factor)
-		var fog_day: Color = Color(0.84, 0.80, 0.74)
-		var fog_sunset: Color = Color(0.86, 0.56, 0.42)
-		var fog_night: Color = Color(0.08, 0.11, 0.19)
-		env.fog_light_color = fog_night.lerp(fog_day.lerp(fog_sunset, sunset_factor * 0.75), day_factor)
-		env.fog_density = lerpf(0.0024, 0.0014, day_factor)
+		var fog_day: Color = Color(0.76, 0.81, 0.86)
+		var fog_sunset: Color = Color(0.88, 0.58, 0.42)
+		var fog_night: Color = Color(0.06, 0.09, 0.17)
+		env.fog_light_color = fog_night.lerp(fog_day.lerp(fog_sunset, sunset_factor * 0.78), day_factor)
+		env.fog_density = lerpf(0.00095, 0.00042 + sunset_factor * 0.00024, day_factor)
 
 	if _window_lit_mat != null:
 		_window_lit_mat.emission_energy_multiplier = lerpf(2.8, 0.55, day_factor)
+	if _streamer != null and _streamer.has_method("set_night_emission"):
+		_streamer.call("set_night_emission", lerpf(1.45, 0.08, day_factor))
+	if _streamer != null and _streamer.has_method("set_night_factor"):
+		_streamer.call("set_night_factor", 1.0 - day_factor)
 
 	if force_emit or night_changed:
 		EventBus.time_of_day_changed.emit(_hour, _is_night)
