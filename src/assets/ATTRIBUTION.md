@@ -43,3 +43,16 @@
   - Residential / Mid-rise: `arch_roman_apts.glb`, `arch_palazzo_row.glb`, `arch_burgher_row.glb`, `arch_brick_terrace.glb`, `arch_mansard_row.glb`, `arch_canal_houses.glb`, `arch_stone_houses.glb`, `arch_lisbon_houses.glb`, `arch_hillside_house.glb`
   - Suburban / Industrial: `arch_garden_villa.glb`, `arch_suburb_corner.glb`, `arch_trade_units.glb`, `arch_brick_warehouse.glb`, `arch_cape_warehouse.glb`
 - **Mobile Optimization**: High-poly source meshes (>35K tris) were decimated with `meshoptimizer/gltfpack` (`-noq -kn -km -ke`) preserving original node hierarchy, PBR materials, and CC BY 4.0 attribution.
+
+
+---
+
+## v0.15.0 Audited Ready-Made Systems & Code References (MIT License)
+
+| Repository | Commit / Version | License | Usage in Shadows of Novara v0.15.0 |
+| :--- | :--- | :--- | :--- |
+| [TheDuckCow/godot-road-generator](https://github.com/TheDuckCow/godot-road-generator) | `7cbefde04e` (Godot 4.4) | MIT | **Architectural Reference** — cross-section ribbon & mitered curb/sidewalk extrusion pattern adapted into `src/world/road_ribbon_builder.gd` (editor plugin rejected for 256-chunk Android runtime). |
+| [godotengine/godot-demo-projects (`3d/navigation_mesh_chunks`)](https://github.com/godotengine/godot-demo-projects) | `cae8dc567a` (Godot 4.7) | MIT | **Benchmarked Reference** — compared in Integration Lab against `src/world/sidewalk_nav_graph.gd`; adopted deterministic chunk-border portal stitching pattern. |
+| [phalladar/crowd-simulator](https://github.com/phalladar/crowd-simulator) | `ada5d3e2b1` (Godot 4.6 + Jolt) | MIT | **Selectively Integrated** — RVO avoidance & personality compliance weights (`rushed=0.35`, `normal=1.0`, `cautious=1.35`) adapted into `src/world/crowd_rvo_solver.gd`. |
+| [ItsAshn/godot-motion-matching](https://github.com/ItsAshn/godot-motion-matching) | `4caa8cd5a7` (Godot 4.7) | MIT | **Selectively Integrated** — `MMIK.two_bone` & `MMFootIK` (`SkeletonModifier3D` ground alignment, pelvis drop, spring-decayed Foot Locking) adapted into `src/player/foot_ik_controller.gd` (`NovaraFootIK`); full motion-matching database rejected to preserve Rocketbox + Vinish rigs. |
+| [godotengine/godot-demo-projects (`3d/visibility_ranges`)](https://github.com/godotengine/godot-demo-projects) | `cae8dc567a` (Godot 4.7) | MIT | **Integrated Pattern** — synchronized visibility-range hierarchy & hysteresis margins implemented in `src/world/road_visibility_profile.gd`. |

@@ -66,3 +66,23 @@ This document defines the cross-system signal contracts exposed by the `EventBus
 - `vehicle_delivery_requested(archetype: String)` — Spawns any of the 58 `VehicleCatalog` vehicles near the player via `TrafficManager.deliver_vehicle()`
 - `race_challenge_requested(race_id: String)` — Starts a Mega-World GPS checkpoint race in `MissionManager`
 - `wanted_clear_requested()` — Clears active police pursuit via `WantedSystem`
+
+
+---
+
+## v0.15.0 Road Stability, Pedestrian & Foot IK Contracts
+- `RoadVisibilityProfile` (`src/world/road_visibility_profile.gd`):
+  - `for_preset(preset: String, vis_end: float) -> RoadVisibilityProfile`
+  - `apply_road_ensemble(gi: GeometryInstance3D)` — guarantees identical `visibility_range_end` & `margin` across `Roads`, `Sidewalks`, `RoadCurbs`, and `IntersectionAprons`.
+- `RoadRibbonBuilder` (`src/world/road_ribbon_builder.gd`):
+  - `sample_quadratic_curve(...)`, `sample_roundabout_ring(...)`, `build_connected_ribbon(...)` — builds continuous road + curb + sidewalk meshes and matching `StaticBody3D` colliders.
+- `SidewalkNavGraph` (`src/world/sidewalk_nav_graph.gd`):
+  - `register_chunk(coord, chunk_data)`, `unregister_chunk(coord)`, `find_nearest_node(pos, max_radius)`, `pick_next_node(cur_id, prev_id, allow_crosswalk, seed)`, `is_crosswalk_edge(a, b)`, `get_stats()`.
+- `CrowdRVOSolver` (`src/world/crowd_rvo_solver.gd`):
+  - `register_agent(pos, radius, max_speed, personality) -> int`, `set_agent_state(...)`, `step(focus_pos, obstacles) -> Dictionary`, `get_safe_velocity(aid) -> Vector3`.
+- `NovaraFootIK` (`src/player/foot_ik_controller.gd`, `extends SkeletonModifier3D`):
+  - Auto-resolves both Rocketbox (`Bip01`) and Vinish (`Hips/UpperLeg/LowerLeg/Foot`) skeletons; exposes `is_setup_ok()`, `get_pelvis_offset()`, `get_locked_foot_count()`, `get_foot_ground_offsets()`, `get_max_foot_slide_error()`.
+- `PedestrianNPC` (`src/world/pedestrian_npc.gd`, now `extends CharacterBody3D`):
+  - Physical gravity + `move_and_slide()` + `floor_snap_length`, `bind_nav_graph()`, `on_chunk_handoff()`, `set_rvo_safe_velocity()`, `get_foot_ik()`, `get_actual_speed()`, `get_ground_clearance_error()`.
+- `WorldStreamer`: exposes `get_sidewalk_graph() -> SidewalkNavGraph`; deterministic load order registers nav graph & builds colliders BEFORE masking HLOD, and unload order restores HLOD BEFORE freeing chunk nodes.
+- `PlayerController`: attaches `NovaraFootIK` (`get_foot_ik()`), enabled strictly during `ActionState.ON_FOOT`.

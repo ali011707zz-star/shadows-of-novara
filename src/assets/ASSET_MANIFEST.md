@@ -88,3 +88,12 @@ All `premium-*` vehicles underwent lossless mobile LOD2 extraction (`*_LOD2` ~8k
 - **Full 1K Poly Haven PBR (`CC0`) binding**: Albedo + Normal + Roughness bound across road asphalt (`asphalt_02`), sidewalks (`hexagonal_concrete_paving`), curbs (`concrete_floor_02`), modular walls (`red_brick_03`, `beige_wall_001`, `painted_plaster_wall`, `concrete_floor_worn_001`, `metal_plate`), parks (`leafy_grass`), and biome zones.
 - **Mobile APK Optimization**: Removed unused legacy `parked_cars/police.*` and `parked_cars/taxi.*` and optimized 36 high-poly GLBs (>35K tris) via `gltfpack -noq -kn -km -ke`, reducing those 36 files from **202.8 MB -> 45.0 MB (`-157.8 MB` saved)** while keeping mobile triangle budgets lean (~18K–26K tris/vehicle).
 - **Texture Import Compression (`project.godot [importer_defaults]`)**: Switched all 2,357 textures from uncompressed lossless (`compress/mode=0`, 367.88 MB `.ctex`) to Lossy WebP (`compress/mode=1`, `lossy_quality=0.78`, `mipmaps/generate=true`, `size_limit=1024`), reducing `.godot/imported/` from **440 MB -> 129 MB (`-311 MB`)**.
+
+
+---
+
+## v0.15.0 Texture Quality Tiers & Asset Cleanup
+- **Smart VRAM Texture Quality Tiers** (`tools/apply_texture_tiers.py` + `project.godot [importer_defaults]`):
+  - **Tier 1 — Hero PBR (`1024px`, VRAM ETC2/ASTC `compress/mode=2`, 4x Anisotropic Filtering)**: `asphalt_02`, `hexagonal_concrete_paving`, `concrete_floor_02`, `concrete_floor_worn_001`, `brick_wall_001`, `plaster_grey_04`, `metal_plate` (15 maps).
+  - **Tier 2 — Secondary / Props / Distant (`512px`, VRAM ETC2/ASTC `compress/mode=2`)**: all secondary buildings, props, trees, and background vehicle textures, keeping Android startup static RAM `~284 MB` (well below `360 MB` OOM guardrail).
+- **Asset Repair**: Cleaned 18 broken `Lights_*` animation channels from `src/assets/cc_by/mega_landmarks/fairground_ferris.glb` eliminating Godot `--import` `Node not found` errors.

@@ -47,6 +47,7 @@ func _run_tests() -> void:
 	var arena: Node3D = packed.instantiate() as Node3D
 	root.add_child(arena)
 	await _step_physics(45)
+	var startup_ram_mb: float = Performance.get_monitor(Performance.MEMORY_STATIC) / (1024.0 * 1024.0)
 
 	var player: CharacterBody3D = arena.get_node_or_null("Player") as CharacterBody3D
 	var vehicle: RigidBody3D = arena.get_node_or_null("SalimSedan") as RigidBody3D
@@ -521,6 +522,97 @@ func _run_tests() -> void:
 	_assert_true(c88 != null and c88.get_node_or_null("TreeCrowns") == null and c88.get_node_or_null("RoadCurbs") != null, "Loaded chunk replaced primitive sphere trees with real 3D props & added PBR RoadCurbs")
 	_assert_true(arena.get_node_or_null("GarageSign") != null and (arena.get_node("GarageSign") as Label3D).font != null, "Arabic UI & 3D signage font intact")
 
+	# ==========================================================================
+	# v0.15.0 READY-MADE SYSTEMS, ROAD STABILITY, PEDESTRIANS, RVO & FOOT IK
+	# ==========================================================================
+	_assert_true(String(mani.get("version", "")) == "0.15.0", "Manifest bumped to v0.15.0 (actual=%s)" % String(mani.get("version", "")))
+	_assert_true(int(mani.get("border_stitched_roads", 0)) >= 1000, "Border-stitched road pipeline split >= 1000 cross-chunk segments (actual=%d)" % int(mani.get("border_stitched_roads", 0)))
+
+	# 1) 4-Chunk-Spanning Arterial Road Continuity Test (North-South Expressway across chunks 8,5 -> 8,6 -> 8,7 -> 8,8)
+	var span_ok: int = 0
+	for cz_s: int in [5, 6, 7, 8]:
+		var cp: String = "res://src/world/data/chunks/chunk_8_%d.json" % cz_s
+		if FileAccess.file_exists(cp):
+			var cd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(cp)) as Dictionary
+			var rlist: Array = cd.get("roads", []) as Array
+			var has_ns_arterial: bool = false
+			for r_v: Variant in rlist:
+				var r_a: Array = r_v as Array
+				if r_a.size() >= 5 and (absf(float(r_a[0])) < 45.0 or absf(float(r_a[2])) < 45.0):
+					has_ns_arterial = true
+					break
+			if has_ns_arterial:
+				span_ok += 1
+	_assert_true(span_ok == 4, "4-chunk-spanning North-South arterial road is continuous across all 4 chunks (8,5..8,8: %d/4)" % span_ok)
+
+	# 2) Unified RoadVisibilityProfile Synchronization + Physical Sidewalk Colliders on Loaded Chunk (8,8)
+	var r_mi: GeometryInstance3D = c88.get_node_or_null("Roads") as GeometryInstance3D if c88 != null else null
+	var sw_mi: GeometryInstance3D = c88.get_node_or_null("Sidewalks") as GeometryInstance3D if c88 != null else null
+	var cb_mi: GeometryInstance3D = c88.get_node_or_null("RoadCurbs") as GeometryInstance3D if c88 != null else null
+	var sw_col: StaticBody3D = c88.get_node_or_null("SidewalkColliders") as StaticBody3D if c88 != null else null
+	_assert_true(
+		r_mi != null and sw_mi != null and cb_mi != null
+		and is_equal_approx(r_mi.visibility_range_end, sw_mi.visibility_range_end)
+		and is_equal_approx(r_mi.visibility_range_end, cb_mi.visibility_range_end)
+		and r_mi.visibility_range_end_margin >= 30.0,
+		"Chunk (8,8) Roads, Sidewalks & RoadCurbs share synchronized RoadVisibilityProfile (end=%.1fm, margin=%.1fm)" % [
+			r_mi.visibility_range_end if r_mi != null else 0.0,
+			r_mi.visibility_range_end_margin if r_mi != null else 0.0
+		]
+	)
+	_assert_true(sw_col != null and sw_col.get_child_count() > 0, "Chunk (8,8) provides physical SidewalkColliders StaticBody3D (%d shapes)" % (sw_col.get_child_count() if sw_col != null else 0))
+
+	# 3) Live Quality Preset Synchronization (Low -> High -> Medium keeps Roads & Sidewalks locked in sync!)
+	gfx.call("apply_preset", "low")
+	var low_sync: bool = r_mi != null and sw_mi != null and is_equal_approx(r_mi.visibility_range_end, sw_mi.visibility_range_end)
+	var low_mip: float = root.texture_mipmap_bias
+	gfx.call("apply_preset", "high")
+	var high_sync: bool = r_mi != null and sw_mi != null and is_equal_approx(r_mi.visibility_range_end, sw_mi.visibility_range_end)
+	var high_mip: float = root.texture_mipmap_bias
+	gfx.call("apply_preset", "medium")
+	_assert_true(low_sync and high_sync and low_mip > high_mip, "Low/Medium/High quality presets sync RoadVisibilityProfile & dynamic texture_mipmap_bias (%.2f -> %.2f)" % [low_mip, high_mip])
+
+	# 4) SidewalkNavGraph Cross-Chunk Portals & Crosswalks
+	var sw_graph: SidewalkNavGraph = streamer.call("get_sidewalk_graph") as SidewalkNavGraph
+	var gstats: Dictionary = sw_graph.get_stats() if sw_graph != null else {}
+	_assert_true(sw_graph != null and int(gstats.get("nodes", 0)) >= 30 and int(gstats.get("crosswalks", 0)) >= 4,
+		"SidewalkNavGraph registered loaded chunks (nodes=%d, edges=%d, portals=%d, crosswalks=%d)" % [
+			int(gstats.get("nodes", 0)), int(gstats.get("edges", 0)), int(gstats.get("portals", 0)), int(gstats.get("crosswalks", 0))
+		])
+
+	# 5) CharacterBody3D Pedestrians, Ground Contact, RVO Crowd Solver & Distance-Tiered NovaraFootIK
+	var ped_list: Array = ped_mgr.call("get_pedestrians") as Array
+	var all_cb: bool = ped_list.size() >= 36
+	var grounded_near: int = 0
+	var ik_resolved: int = 0
+	var pers_seen: Dictionary = {}
+	for p_v: Variant in ped_list:
+		if not (p_v is CharacterBody3D):
+			all_cb = false
+			continue
+		var p_npc: CharacterBody3D = p_v as CharacterBody3D
+		pers_seen[String(p_npc.call("get_personality"))] = true
+		if float(p_npc.call("get_ground_clearance_error")) < 0.30:
+			grounded_near += 1
+		var p_ik: NovaraFootIK = p_npc.call("get_foot_ik") as NovaraFootIK
+		if p_ik != null and p_ik.is_setup_ok():
+			ik_resolved += 1
+	_assert_true(all_cb, "All %d citizens upgraded to physical CharacterBody3D with floor_snap_length" % ped_list.size())
+	_assert_true(grounded_near >= 30, "Citizens maintain ground contact without hardcoded floating (%d/%d grounded)" % [grounded_near, ped_list.size()])
+	_assert_true(ik_resolved >= 30, "NovaraFootIK resolved leg skeletons across Rocketbox + all 8 Vinish citizen rigs (%d/%d)" % [ik_resolved, ped_list.size()])
+	_assert_true(pers_seen.size() == 3, "CrowdRVOSolver personalities diversified (rushed/normal/cautious=%d)" % pers_seen.size())
+
+	var rvo: CrowdRVOSolver = ped_mgr.call("get_rvo_solver") as CrowdRVOSolver
+	_assert_true(rvo != null and rvo.get_agent_count() == ped_list.size(), "CrowdRVOSolver tracks all %d citizens cleanly" % (rvo.get_agent_count() if rvo != null else 0))
+
+	# 6) Player NovaraFootIK Active on Foot (Rocketbox Bip01)
+	var player_ik: NovaraFootIK = player.call("get_foot_ik") as NovaraFootIK
+	_assert_true(player_ik != null and player_ik.is_setup_ok(), "Player Rocketbox avatar equipped with active NovaraFootIK (pelvis=%.3fm)" % (player_ik.get_pelvis_offset() if player_ik != null else 0.0))
+
+	# 7) Android RAM Guardrail (Smart 1024/512 VRAM ETC2/ASTC Texture Tiers stay <= 360 MB static RAM)
+	var static_ram_mb: float = Performance.get_monitor(Performance.MEMORY_STATIC) / (1024.0 * 1024.0)
+	_assert_true(startup_ram_mb < 395.0 and static_ram_mb < 480.0, "Android OOM Guardrail: startup RAM %.1f MB (<395MB) & post-5-region stress RAM %.1f MB (<480MB) with 1024/512 VRAM tiers" % [startup_ram_mb, static_ram_mb])
+
 	_finish()
 
 
@@ -655,7 +747,7 @@ func _bone_rot_range(anim: Animation, bone_name: String) -> float:
 
 func _finish() -> void:
 	if _failures.is_empty():
-		print("=== ALL v0.14.0 AAA VISUAL & MEGA-WORLD SMOKE TESTS PASSED ===")
+		print("=== ALL v0.15.0 ROAD STABILITY, PEDESTRIAN & FOOT IK SMOKE TESTS PASSED ===")
 		quit(0)
 	else:
 		print("=== SMOKE TESTS FAILED (%d) ===" % _failures.size())

@@ -2,9 +2,9 @@ name: Build Android APK (Godot 4.7.2)
 
 on:
   push:
-    branches: ["main", "dev", "feat/**"]
+    branches: ["main", "dev", "feat/**", "fix/**"]
   pull_request:
-    branches: ["main", "dev", "feat/**"]
+    branches: ["main", "dev", "feat/**", "fix/**"]
   workflow_dispatch:
 
 env:
@@ -96,13 +96,16 @@ jobs:
           echo "SDK_PATH=${SDK_PATH}"
           echo "JAVA_HOME=${JAVA_HOME}"
 
-      - name: Import Assets (strict)
+      - name: Import Assets & Apply Smart Texture Tiers (1024px Hero / 512px Secondary VRAM ETC2/ASTC)
         run: |
           godot --headless --path . --import
+          python3 tools/apply_texture_tiers.py
           godot --headless --path . --import
 
-      - name: Run Headless Smoke Test
-        run: godot --headless --path . --script res://src/tests/smoke_test.gd
+      - name: Run Integration Lab & Full Smoke Test Suite
+        run: |
+          godot --headless --path . --script res://src/tests/integration/run_lab_tests.gd
+          godot --headless --path . --script res://src/tests/smoke_test.gd
 
       - name: Export Debug APK
         run: |
@@ -147,4 +150,20 @@ jobs:
             gh release edit streaming-preview --title "Shadows of Novara v${APP_VER} (World Streaming Branch Preview)" --notes "نسخة معاينة لفرع feat/novara-realistic-city-streaming (${GITHUB_SHA::7})." --prerelease
           else
             gh release create streaming-preview "${APK_PATH}" --title "Shadows of Novara v${APP_VER} (World Streaming Branch Preview)" --notes "نسخة معاينة لفرع feat/novara-realistic-city-streaming (${GITHUB_SHA::7})." --prerelease
+          fi
+
+      - name: Publish Fix-Branch Preview APK (road-ped-preview)
+        if: startsWith(github.ref, 'refs/heads/fix/') && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APP_VER="$(grep -E '^config/version=' project.godot | cut -d'"' -f2 || echo 'dev')"
+          APK_PATH="build/android/${EXPORT_NAME}-debug.apk"
+          git tag -f road-ped-preview
+          git push origin refs/tags/road-ped-preview --force
+          if gh release view road-ped-preview >/dev/null 2>&1; then
+            gh release upload road-ped-preview "${APK_PATH}" --clobber
+            gh release edit road-ped-preview --title "Shadows of Novara v${APP_VER} (Road & Pedestrian Stability Preview)" --notes "نسخة معاينة لفرع fix/novara-road-pedestrian-stability (${GITHUB_SHA::7})." --prerelease
+          else
+            gh release create road-ped-preview "${APK_PATH}" --title "Shadows of Novara v${APP_VER} (Road & Pedestrian Stability Preview)" --notes "نسخة معاينة لفرع fix/novara-road-pedestrian-stability (${GITHUB_SHA::7})." --prerelease
           fi
