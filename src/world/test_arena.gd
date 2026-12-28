@@ -55,6 +55,7 @@ func _ready() -> void:
 	_pedestrian_manager.name = "PedestrianManager"
 	add_child(_pedestrian_manager)
 	_pedestrian_manager.setup()
+	_pedestrian_manager.bind_world_streamer(_world_streamer)
 
 	# 5. Initialize Day/Night Cycle (syncs sun, fog, hub windows & streamed chunk windows!)
 	_day_night = DayNightCycle.new()

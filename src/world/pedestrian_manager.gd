@@ -6,6 +6,9 @@ extends Node3D
 
 var _pedestrians: Array[PedestrianNPC] = []
 var _quality_limit: int = 36
+var rvo_solver: CrowdRVOSolver = CrowdRVOSolver.new()
+var _world_streamer: WorldStreamer = null
+var _last_rvo_stats: Dictionary = {}
 
 const OUTFIT_TINTS: Array[Color] = [
 	Color(0.75, 0.85, 1.0),
@@ -18,6 +21,7 @@ const OUTFIT_TINTS: Array[Color] = [
 
 func setup() -> void:
 	_pedestrians.clear()
+	rvo_solver.clear()
 
 	# Clean sidewalk patrol loops across Salim's Hub, Downtown, Commercial, Parkland, Marina, Residential, Industrial & Suburbs!
 	var loop_hub_se: PackedVector3Array = PackedVector3Array([
@@ -130,15 +134,20 @@ func setup() -> void:
 		[loop_suburbs_w,   2, OUTFIT_TINTS[0], "doctor",              1.01, 1.42, false],
 	]
 
+	var personalities: Array[String] = ["normal", "cautious", "rushed"]
 	for idx: int in range(specs.size()):
 		var sp: Array = specs[idx] as Array
 		var rt: PackedVector3Array = sp[0] as PackedVector3Array
 		var wp: int = int(sp[1])
+		var pers: String = personalities[idx % personalities.size()]
 		var npc: PedestrianNPC = PedestrianNPC.new()
 		npc.name = "Citizen_%d_%s" % [idx, String(sp[3])]
-		npc.configure(rt, wp, sp[2] as Color, String(sp[3]), float(sp[4]), float(sp[5]), bool(sp[6]))
+		npc.configure(rt, wp, sp[2] as Color, String(sp[3]), float(sp[4]), float(sp[5]), bool(sp[6]), pers)
 		npc.position = rt[wp % rt.size()]
 		add_child(npc)
+		var max_spd: float = 2.75 if bool(sp[6]) else float(sp[5])
+		var aid: int = rvo_solver.register_agent(npc.position, 0.42, max_spd, pers)
+		npc.set_rvo_agent_id(aid)
 		_pedestrians.append(npc)
 
 func set_quality_limit(max_visible: int) -> void:
@@ -176,3 +185,56 @@ func get_pedestrian_positions() -> PackedVector3Array:
 		if is_instance_valid(p) and p.visible:
 			out.append(p.global_position)
 	return out
+
+func bind_world_streamer(ws: WorldStreamer) -> void:
+	_world_streamer = ws
+	if _world_streamer == null:
+		return
+	var graph: SidewalkNavGraph = _world_streamer.get_sidewalk_graph()
+	for p: PedestrianNPC in _pedestrians:
+		if is_instance_valid(p):
+			p.bind_nav_graph(graph)
+	if not EventBus.chunk_loaded.is_connected(_on_chunk_changed):
+		EventBus.chunk_loaded.connect(_on_chunk_changed)
+	if not EventBus.chunk_unloaded.is_connected(_on_chunk_changed):
+		EventBus.chunk_unloaded.connect(_on_chunk_changed)
+
+func _on_chunk_changed(_cx: int, _cz: int) -> void:
+	if _world_streamer == null:
+		return
+	var graph: SidewalkNavGraph = _world_streamer.get_sidewalk_graph()
+	for p: PedestrianNPC in _pedestrians:
+		if is_instance_valid(p):
+			p.on_chunk_handoff(graph)
+
+func _physics_process(_delta: float) -> void:
+	if _pedestrians.is_empty():
+		return
+	var viewer: Node3D = GameManager.active_vehicle if GameManager.is_driving() else GameManager.active_player
+	var focus_pos: Vector3 = viewer.global_position if (viewer != null and is_instance_valid(viewer)) else Vector3.ZERO
+	var obstacles: Array[Dictionary] = []
+	if GameManager.active_player != null and is_instance_valid(GameManager.active_player) and not GameManager.is_driving():
+		obstacles.append({"pos": GameManager.active_player.global_position, "radius": 0.55, "is_vehicle": false})
+	if GameManager.active_vehicle != null and is_instance_valid(GameManager.active_vehicle):
+		obstacles.append({"pos": GameManager.active_vehicle.global_position, "radius": 2.1, "is_vehicle": true})
+	for p: PedestrianNPC in _pedestrians:
+		if not is_instance_valid(p):
+			continue
+		var aid: int = p.get_rvo_agent_id()
+		if aid < 0:
+			continue
+		var is_act: bool = p.visible and p.is_active_near_viewer()
+		rvo_solver.set_agent_state(aid, p.global_position, p.velocity, p.get_desired_velocity(), is_act)
+	_last_rvo_stats = rvo_solver.step(focus_pos, obstacles)
+	for p: PedestrianNPC in _pedestrians:
+		if not is_instance_valid(p) or not p.visible:
+			continue
+		var aid: int = p.get_rvo_agent_id()
+		if aid >= 0:
+			p.set_rvo_safe_velocity(rvo_solver.get_safe_velocity(aid))
+
+func get_rvo_solver() -> CrowdRVOSolver:
+	return rvo_solver
+
+func get_last_rvo_stats() -> Dictionary:
+	return _last_rvo_stats

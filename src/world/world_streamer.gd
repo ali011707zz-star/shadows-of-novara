@@ -23,6 +23,7 @@ var half_world: float = 1024.0
 var manifest: Dictionary = {}
 
 var _hlod: CityHLOD = null
+var sidewalk_graph: SidewalkNavGraph = SidewalkNavGraph.new()
 var _chunks_root: Node3D = null
 var _loaded_chunks: Dictionary = {}       # Vector2i -> CityChunkBuilder
 var _building_chunks: Dictionary = {}     # Vector2i -> CityChunkBuilder
@@ -421,12 +422,17 @@ func _start_chunk_builder(c: Vector2i) -> CityChunkBuilder:
 	_building_chunks[c] = cb
 	return cb
 
+func get_sidewalk_graph() -> SidewalkNavGraph:
+	return sidewalk_graph
+
 func _finalize_chunk(c: Vector2i, cb: CityChunkBuilder) -> void:
 	_building_chunks.erase(c)
 	if _loaded_chunks.has(c):
 		_duplicate_load_attempts += 1
 		cb.root.queue_free()
 		return
+	# Deterministic load order: data -> roads/colliders -> sidewalk nav graph -> buildings/details -> mask HLOD
+	sidewalk_graph.register_chunk(c, cb.chunk_data)
 	cb.set_night_emission(_night_emission)
 	_loaded_chunks[c] = cb
 	_total_loads += 1
@@ -440,15 +446,17 @@ func _unload_chunk_now(c: Vector2i) -> void:
 		return
 	if not _loaded_chunks.has(c):
 		return
+	# Safe unload order: restore HLOD FIRST -> save vehicles -> unregister nav -> notify peds -> free chunk
+	if _hlod != null:
+		_hlod.set_chunk_loaded(c.x, c.y, false)
 	_save_and_release_chunk_parked_vehicles(c)
 	var cb: CityChunkBuilder = _loaded_chunks[c] as CityChunkBuilder
 	_loaded_chunks.erase(c)
-	if _hlod != null:
-		_hlod.set_chunk_loaded(c.x, c.y, false)
-	if cb != null and cb.root != null and is_instance_valid(cb.root):
-		cb.root.queue_free()
+	sidewalk_graph.unregister_chunk(c)
 	_total_unloads += 1
 	EventBus.chunk_unloaded.emit(c.x, c.y)
+	if cb != null and cb.root != null and is_instance_valid(cb.root):
+		cb.root.queue_free()
 
 func _restore_chunk_parked_vehicles(c: Vector2i, data: Dictionary) -> void:
 	if not _vehicle_spawn_cb.is_valid():

@@ -30,6 +30,7 @@ enum ActionState {
 @onready var interaction_sensor: InteractionSensor = $InteractionSensor
 
 var _anim_player: AnimationPlayer = null
+var _foot_ik: NovaraFootIK = null
 var _current_anim: String = ""
 var _state: ActionState = ActionState.ON_FOOT
 var _coyote_timer: float = 0.0
@@ -75,6 +76,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if _foot_ik != null:
+		_foot_ik.active = (_state == ActionState.ON_FOOT)
 	match _state:
 		ActionState.IN_VEHICLE:
 			_tick_in_vehicle()
@@ -375,8 +378,26 @@ func get_current_animation() -> String:
 	return _current_anim
 
 
+func get_foot_ik() -> NovaraFootIK:
+	return _foot_ik
+
+func _find_player_skeleton(node: Node) -> Skeleton3D:
+	if node is Skeleton3D:
+		return node as Skeleton3D
+	for c: Node in node.get_children():
+		var f: Skeleton3D = _find_player_skeleton(c)
+		if f != null:
+			return f
+	return null
+
 func _setup_character_animations() -> void:
 	_anim_player = RocketboxAnimator.setup_avatar(char_model)
+	var skel: Skeleton3D = _find_player_skeleton(char_model)
+	if skel != null:
+		_foot_ik = NovaraFootIK.new()
+		_foot_ik.name = "PlayerNovaraFootIK"
+		_foot_ik.active = true
+		skel.add_child(_foot_ik)
 	_play_animation("idle", 0.0, 1.0)
 
 
