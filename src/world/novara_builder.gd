@@ -35,13 +35,34 @@ func build(parent: Node3D) -> void:
 func build_hub_only(parent: Node3D) -> void:
 	_root = parent
 	_init_materials()
-	# Central Salim's Garage plaza asphalt & clean cross boulevards inside [-52..+52]m
-	_add_box(Vector3(0.0, 0.02, 0.0), Vector3(16.0, 0.04, 112.0), _mats["asphalt"] as Material, 8.0, false)
-	_add_box(Vector3(0.0, 0.02, 0.0), Vector3(112.0, 0.04, 16.0), _mats["asphalt"] as Material, 8.0, false)
+	# Hero Reference Street around Salim's Garage Hub [-56..+56]m:
+	# Zero-z-fight cross boulevards with full 1K Poly Haven PBR asphalt
+	_add_box(Vector3(0.0, 0.022, 0.0), Vector3(16.0, 0.04, 112.0), _mats["asphalt"] as Material, 8.0, false)
+	_add_box(Vector3(-32.0, 0.022, 0.0), Vector3(48.0, 0.04, 16.0), _mats["asphalt"] as Material, 8.0, false)
+	_add_box(Vector3(32.0, 0.022, 0.0), Vector3(48.0, 0.04, 16.0), _mats["asphalt"] as Material, 8.0, false)
+	# Raised PBR sidewalks & granite curbs on all 4 boulevard corners
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			_add_box(Vector3(sx * 32.0, 0.06, sz * 9.5), Vector3(46.0, 0.10, 3.0), _mats["plaza"] as Material, 4.0, false)
+			_add_box(Vector3(sx * 32.0, 0.08, sz * 8.12), Vector3(46.0, 0.14, 0.28), _mats["curb"] as Material, 4.0, false)
+			_add_box(Vector3(sx * 9.5, 0.06, sz * 34.0), Vector3(3.0, 0.10, 42.0), _mats["plaza"] as Material, 4.0, false)
+			_add_box(Vector3(sx * 8.12, 0.08, sz * 34.0), Vector3(0.28, 0.14, 42.0), _mats["curb"] as Material, 4.0, false)
+	# Crisp 4-way Zebra Crosswalks, Stop Bars & Double-Yellow Boulevard Medians at (0, 0)
+	for s_dir: float in [-1.0, 1.0]:
+		for k: int in range(-3, 4):
+			_add_box(Vector3(float(k) * 2.0, 0.046, s_dir * 9.6), Vector3(0.62, 0.014, 2.8), _mats["paint_white"] as Material, 2.0, false)
+			_add_box(Vector3(s_dir * 9.6, 0.046, float(k) * 2.0), Vector3(2.8, 0.014, 0.62), _mats["paint_white"] as Material, 2.0, false)
+		_add_box(Vector3(s_dir * 3.8, 0.046, s_dir * 12.1), Vector3(6.8, 0.014, 0.45), _mats["paint_white"] as Material, 2.0, false)
+		_add_box(Vector3(s_dir * 12.1, 0.046, -s_dir * 3.8), Vector3(0.45, 0.014, 6.8), _mats["paint_white"] as Material, 2.0, false)
+		# Double-yellow centerlines extending from intersection
+		for dy_off: float in [-0.20, 0.20]:
+			_add_box(Vector3(dy_off, 0.046, s_dir * 34.0), Vector3(0.14, 0.014, 40.0), _mats["paint_yellow"] as Material, 4.0, false)
+			_add_box(Vector3(s_dir * 34.0, 0.046, dy_off), Vector3(40.0, 0.014, 0.14), _mats["paint_yellow"] as Material, 4.0, false)
 	# Garage forecourt apron
-	_add_box(Vector3(0.0, 0.03, -12.0), Vector3(30.0, 0.04, 14.0), _mats["sidewalk"] as Material, 5.0, false)
+	_add_box(Vector3(0.0, 0.035, -13.0), Vector3(30.0, 0.05, 13.0), _mats["plaza"] as Material, 4.5, false)
 	_build_salim_garage()
 	_flush_batches()
+	_place_hero_street_details()
 
 func get_material(key: String) -> Material:
 	return _mats.get(key) as Material
@@ -81,13 +102,17 @@ func _init_materials() -> void:
 	var asphalt_sh: ShaderMaterial = ShaderMaterial.new()
 	asphalt_sh.shader = ASPHALT_SHADER
 	asphalt_sh.set_shader_parameter("albedo_tex", load(PBR_DIR + "asphalt_02/asphalt_02_color_1k.jpg") as Texture2D)
-	asphalt_sh.set_shader_parameter("base_tint", Color(0.28, 0.30, 0.34))
-	asphalt_sh.set_shader_parameter("detail_tile_m", 10.0)
-	asphalt_sh.set_shader_parameter("detail_strength", 0.24)
-	asphalt_sh.set_shader_parameter("macro_strength", 0.055)
-	asphalt_sh.set_shader_parameter("fade_start_m", 15.0)
-	asphalt_sh.set_shader_parameter("fade_end_m", 50.0)
-	asphalt_sh.set_shader_parameter("roughness_base", 0.90)
+	asphalt_sh.set_shader_parameter("normal_tex", load(PBR_DIR + "asphalt_02/asphalt_02_normal_gl_1k.jpg") as Texture2D)
+	asphalt_sh.set_shader_parameter("rough_tex", load(PBR_DIR + "asphalt_02/asphalt_02_roughness_1k.jpg") as Texture2D)
+	asphalt_sh.set_shader_parameter("base_tint", Color(0.31, 0.33, 0.36))
+	asphalt_sh.set_shader_parameter("detail_tile_m", 7.5)
+	asphalt_sh.set_shader_parameter("detail_strength", 0.42)
+	asphalt_sh.set_shader_parameter("normal_strength", 0.55)
+	asphalt_sh.set_shader_parameter("macro_strength", 0.08)
+	asphalt_sh.set_shader_parameter("fade_start_m", 22.0)
+	asphalt_sh.set_shader_parameter("fade_end_m", 82.0)
+	asphalt_sh.set_shader_parameter("roughness_base", 0.86)
+	asphalt_sh.set_shader_parameter("markings_enabled", 0.0)
 	_mats["asphalt"] = asphalt_sh
 
 	# Calm, glare-free matte ground earth (warm Mediterranean taupe-sand, zero noisy tiling).
@@ -493,3 +518,38 @@ func _apply_cull_and_shadows(node: Node, cull_dist: float) -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for ch: Node in cur.get_children():
 			stack.append(ch)
+
+## Populates the central Hero Reference Street around Salim's Garage with real 3D PBR street
+## furniture (MIT Gridfall Props) and real 3D Oak/Elm/Palm trees.
+func _place_hero_street_details() -> void:
+	# 4 Corner Traffic Lights at central (0,0) intersection
+	_spawn_glb(PROPS_DIR + "traffic_light.glb", Vector3(-8.8, 0.12, 8.8), 1.0, 0.0, 165.0)
+	_spawn_glb(PROPS_DIR + "traffic_light.glb", Vector3(8.8, 0.12, -8.8), 1.0, 180.0, 165.0)
+	_spawn_glb(PROPS_DIR + "traffic_light.glb", Vector3(8.8, 0.12, 8.8), 1.0, -90.0, 165.0)
+	_spawn_glb(PROPS_DIR + "traffic_light.glb", Vector3(-8.8, 0.12, -8.8), 1.0, 90.0, 165.0)
+	# Street lamps lining North/South & East/West hero boulevards
+	for lz: float in [-44.0, -24.0, 24.0, 44.0]:
+		_spawn_glb(PROPS_DIR + "lamp_street.glb", Vector3(-9.0, 0.12, lz), 1.0, 90.0, 160.0)
+		_spawn_glb(PROPS_DIR + "lamp_street.glb", Vector3(9.0, 0.12, lz), 1.0, -90.0, 160.0)
+	for lx: float in [-44.0, -24.0, 24.0, 44.0]:
+		_spawn_glb(PROPS_DIR + "lamp_street.glb", Vector3(lx, 0.12, -9.0), 1.0, 0.0, 160.0)
+		_spawn_glb(PROPS_DIR + "lamp_street.glb", Vector3(lx, 0.12, 9.0), 1.0, 180.0, 160.0)
+	# Bus shelter, park benches, planters, hydrants, bollards & trash bins
+	_spawn_glb(PROPS_DIR + "bus_shelter.glb", Vector3(10.0, 0.12, 20.0), 1.0, -90.0, 155.0)
+	_spawn_glb(PROPS_DIR + "bench_park.glb", Vector3(10.2, 0.12, 26.5), 1.0, -90.0, 130.0)
+	_spawn_glb(PROPS_DIR + "trash_bin.glb", Vector3(9.8, 0.12, 14.5), 1.0, 0.0, 110.0)
+	_spawn_glb(PROPS_DIR + "hydrant.glb", Vector3(-9.4, 0.12, 14.0), 1.0, 0.0, 115.0)
+	_spawn_glb(PROPS_DIR + "hydrant.glb", Vector3(15.0, 0.12, -9.4), 1.0, 90.0, 115.0)
+	_spawn_glb(PROPS_DIR + "utility_box.glb", Vector3(-11.0, 0.12, -14.0), 1.0, 0.0, 120.0)
+	_spawn_glb(PROPS_DIR + "planter_box.glb", Vector3(-13.5, 0.12, -11.0), 1.0, 0.0, 130.0)
+	_spawn_glb(PROPS_DIR + "planter_box.glb", Vector3(13.5, 0.12, -11.0), 1.0, 0.0, 130.0)
+	_spawn_glb(PROPS_DIR + "planter_round.glb", Vector3(12.0, 0.12, 12.0), 1.0, 0.0, 130.0)
+	for bx: float in [-11.5, -10.0, 10.0, 11.5]:
+		_spawn_glb(PROPS_DIR + "bollard.glb", Vector3(bx, 0.12, -8.8), 1.0, 0.0, 105.0)
+	# Real 3D Oak, Elm & Palm Trees framing the Hero Reference Street
+	_spawn_glb(TREES_DIR + "oak_tree.glb", Vector3(15.5, 0.10, 15.5), 1.15, 20.0, 210.0)
+	_spawn_glb(TREES_DIR + "elm_tree.glb", Vector3(-16.5, 0.10, 17.0), 1.12, 140.0, 210.0)
+	_spawn_glb(TREES_DIR + "date_palm.glb", Vector3(-22.0, 0.10, -14.0), 1.08, 65.0, 210.0)
+	_spawn_glb(TREES_DIR + "date_palm.glb", Vector3(22.0, 0.10, -14.0), 1.08, 225.0, 210.0)
+	_spawn_glb(TREES_DIR + "oak_tree.glb", Vector3(16.0, 0.10, 38.0), 1.18, 95.0, 210.0)
+	_spawn_glb(TREES_DIR + "elm_tree.glb", Vector3(-16.0, 0.10, 38.0), 1.14, 280.0, 210.0)

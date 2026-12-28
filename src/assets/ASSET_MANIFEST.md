@@ -1,4 +1,4 @@
-# Shadows of Novara — Asset & License Manifest (`v0.12.0`)
+# Shadows of Novara — Asset & License Manifest (`v0.14.0`)
 
 This manifest documents **every external 3D model, texture, audio, font, and geospatial dataset** bundled or derived in `Shadows of Novara`, along with its exact source URL, verified license, size, and integration status.
 
@@ -82,3 +82,8 @@ All `premium-*` vehicles underwent lossless mobile LOD2 extraction (`*_LOD2` ~8k
 | `src/assets/cc_by/parked_cars/` | Low-poly civic vehicles (`police`, `muscle`, `taxi`) | **CC BY 4.0** | Legacy civic variants |
 | `src/assets/oga_audio/` | OpenGameArt SFX (`engine`, `footsteps`, `city_ambience`) | **CC0 / CC BY 3.0** | Vehicle & ambient soundscape |
 | `src/assets/fonts/IBMPlexSansArabic-SemiBold.ttf` | IBM Plex Sans Arabic | **SIL OFL 1.1** | Full Arabic RTL UI typography |
+
+## 6. v0.14.0 AAA Mobile Visual Overhaul — 26 Architectural GLBs & Mobile Optimization
+- **Added 26 real 3D architectural buildings** (`CC BY 4.0`, `locations.vinish.dev`, ~22.3 MB total) in `src/assets/cc_by/mega_buildings/arch_*.glb`, raising total real 3D architectural placements across the 4x4 km map from **122 -> 510** with a 90m anti-repetition spacing solver and a 12-building Hero Reference Street around Salim's Garage.
+- **Full 1K Poly Haven PBR (`CC0`) binding**: Albedo + Normal + Roughness bound across road asphalt (`asphalt_02`), sidewalks (`hexagonal_concrete_paving`), curbs (`concrete_floor_02`), modular walls (`red_brick_03`, `beige_wall_001`, `painted_plaster_wall`, `concrete_floor_worn_001`, `metal_plate`), parks (`leafy_grass`), and biome zones.
+- **Mobile APK Optimization**: Removed unused legacy `parked_cars/police.*` and `parked_cars/taxi.*` and optimized 36 high-poly GLBs (>35K tris) via `gltfpack -noq -kn -km -ke`, reducing those 36 files from **202.8 MB -> 45.0 MB (`-157.8 MB` saved)** while keeping mobile triangle budgets lean (~18K–26K tris/vehicle).

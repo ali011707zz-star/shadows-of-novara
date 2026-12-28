@@ -44,7 +44,8 @@ static func spawn_landmark_item(
 	inst.position = Vector3(px, py, pz)
 	inst.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
 	inst.scale = Vector3.ONE * sc
-	_configure_meshes(inst, vis_end + 260.0)
+	var cast_sh: bool = col_w >= 8.0 and col_h >= 6.0
+	_configure_meshes(inst, vis_end + 260.0, cast_sh)
 	parent.add_child(inst)
 	if ground_snap:
 		var min_y: float = _compute_local_min_y(inst)
@@ -122,7 +123,7 @@ static func _resolve_packed(res_path: String, asset_getter: Callable) -> PackedS
 		_packed_cache[res_path] = packed
 	return packed
 
-static func _configure_meshes(root_node: Node, vis_end: float) -> void:
+static func _configure_meshes(root_node: Node, vis_end: float, cast_shadows: bool = false) -> void:
 	var stack: Array[Node] = [root_node]
 	while not stack.is_empty():
 		var cur: Node = stack.pop_back()
@@ -130,7 +131,7 @@ static func _configure_meshes(root_node: Node, vis_end: float) -> void:
 			var mi: MeshInstance3D = cur as MeshInstance3D
 			mi.visibility_range_end = vis_end
 			mi.visibility_range_end_margin = 45.0
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for ch: Node in cur.get_children():
 			stack.append(ch)
 

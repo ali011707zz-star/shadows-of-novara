@@ -32,6 +32,7 @@ var _current_chunk: Vector2i = Vector2i(4, 4)
 var _last_viewer_pos: Vector3 = Vector3.ZERO
 var _viewer_vel: Vector3 = Vector3.ZERO
 var _night_emission: float = 0.12
+var _detail_scale: float = 0.85
 
 # Async ResourceLoader.load_threaded_request() tracking for heavy GLB / scene assets
 var _threaded_pending: Array[String] = []
@@ -131,8 +132,6 @@ func get_active_chunk_coords() -> Array[Vector2i]:
 func get_manifest() -> Dictionary:
 	return manifest
 
-func get_hlod() -> CityHLOD:
-	return _hlod
 
 func get_streaming_stats() -> Dictionary:
 	return {
@@ -150,15 +149,17 @@ func get_streaming_stats() -> Dictionary:
 		"persisted_vehicles": _parked_state_registry.size(),
 	}
 
-func apply_quality_preset(radius: int, vis_end: float) -> void:
+func apply_quality_preset(radius: int, vis_end: float, detail_scale: float = 0.85, water_quality: float = 1.0) -> void:
 	load_radius_chunks = clampi(radius, 1, 3)
 	visibility_range_end = clampf(vis_end, 220.0, 560.0)
+	_detail_scale = clampf(detail_scale, 0.35, 1.0)
 	for b_var: Variant in _loaded_chunks.values():
 		var cb: CityChunkBuilder = b_var as CityChunkBuilder
 		if cb != null:
 			cb.set_visibility_end(visibility_range_end)
 	if _hlod != null:
-		_hlod.set_visibility_distance(visibility_range_end * 0.58, 2650.0)
+		_hlod.set_visibility_distance(0.0, 2650.0)
+		_hlod.set_water_quality(water_quality)
 
 func set_night_emission(level: float) -> void:
 	_night_emission = level
@@ -166,6 +167,13 @@ func set_night_emission(level: float) -> void:
 		var cb: CityChunkBuilder = b_var as CityChunkBuilder
 		if cb != null:
 			cb.set_night_emission(level)
+
+func set_night_factor(night: float) -> void:
+	if _hlod != null:
+		_hlod.set_night_factor(night)
+
+func get_hlod() -> CityHLOD:
+	return _hlod
 
 func get_district_at(world_pos: Vector3) -> String:
 	var x: float = world_pos.x
@@ -407,7 +415,7 @@ func _start_chunk_builder(c: Vector2i) -> CityChunkBuilder:
 		var lm: Array = lm_var as Array
 		if not lm.is_empty():
 			request_threaded_asset(String(lm[0]))
-	var cb: CityChunkBuilder = CityChunkBuilder.new(c, d, visibility_range_end, Callable(self, "get_threaded_asset"))
+	var cb: CityChunkBuilder = CityChunkBuilder.new(c, d, visibility_range_end, Callable(self, "get_threaded_asset"), _detail_scale)
 	_chunks_root.add_child(cb.root)
 	_building_chunks[c] = cb
 	return cb
@@ -421,6 +429,8 @@ func _finalize_chunk(c: Vector2i, cb: CityChunkBuilder) -> void:
 	cb.set_night_emission(_night_emission)
 	_loaded_chunks[c] = cb
 	_total_loads += 1
+	if _hlod != null:
+		_hlod.set_chunk_loaded(c.x, c.y, true)
 	_restore_chunk_parked_vehicles(c, cb.chunk_data)
 	EventBus.chunk_loaded.emit(c.x, c.y)
 
@@ -432,6 +442,8 @@ func _unload_chunk_now(c: Vector2i) -> void:
 	_save_and_release_chunk_parked_vehicles(c)
 	var cb: CityChunkBuilder = _loaded_chunks[c] as CityChunkBuilder
 	_loaded_chunks.erase(c)
+	if _hlod != null:
+		_hlod.set_chunk_loaded(c.x, c.y, false)
 	if cb != null and cb.root != null and is_instance_valid(cb.root):
 		cb.root.queue_free()
 	_total_unloads += 1

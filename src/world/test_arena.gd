@@ -80,7 +80,7 @@ func _ready() -> void:
 	_graphics_settings = GraphicsSettings.new()
 	_graphics_settings.name = "GraphicsSettings"
 	add_child(_graphics_settings)
-	_graphics_settings.setup(sun_light, _world_streamer, _traffic_manager, _pedestrian_manager, "medium")
+	_graphics_settings.setup(sun_light, _world_streamer, _traffic_manager, _pedestrian_manager, "medium", world_env)
 
 	if hud_root != null and hud_root.open_world_hud != null:
 		hud_root.open_world_hud.bind_world_sources(_traffic_manager, _pedestrian_manager, _save_system.cash, _world_streamer, _graphics_settings)

@@ -34,3 +34,12 @@
   - `mega_buildings/`: Real 3D skyscrapers & urban blocks from `dubai-marina`, `berlin-gate-boulevard`, `paris-boulevard-arch`, `american-suburb-street`, `apartment-courtyard`, `high-street-shops`, `strip-mall`, `office-park`, `industrial-estate`, `marrakech-medina`, `amalfi-cliff-town`, `multi-storey-car-park`
   - `mega_landmarks/`: Real 3D bridges, tunnels, airport, marina, beaches, fairground rides, luxury mall, shops, police/fire HQ, city hospital, resort hotel, stunt park, race circuit, drift docks, desert rally canyon & monuments from `transport-scenes`, `coast-and-water-scenes`, `town-and-suburb-scenes`, `public-place-scenes`, `racing-game-worlds`, `premium-fairground-rides`, `premium-luxury-mall`, `premium-city-shops`, `london-tower-bridge`, `cape-town-waterfront`, `cairo-giza-pyramids`
   - `mega_vehicles/`: Motorcycles, SWAT tactical/heavy trucks, modern supercars, street racers, boats/jet skis, helicopters & jets from `premium-motorcycles`, `military-trucks-and-4x4s`, `premium-modern-supercars`, `premium-street-racing`, `premium-boats`, `premium-water-racers`, `premium-aircraft`
+
+### Vinish.dev Architectural Building Collection (v0.14.0 — 26 Real 3D Buildings)
+- **Source**: https://locations.vinish.dev/ (`CC BY 4.0`)
+- **License**: **CC BY 4.0** (Creative Commons Attribution 4.0 International)
+- **Assets (`src/assets/cc_by/mega_buildings/arch_*.glb`)**:
+  - Commercial / Downtown: `arch_corner_shops.glb`, `arch_ring_facades.glb`, `arch_opera_hall.glb`, `arch_portland_row.glb`, `arch_arcaded_range.glb`, `arch_glass_arcade.glb`, `arch_bank_corner.glb`, `arch_shopfront_row.glb`, `arch_chrome_diner.glb`, `arch_town_hall.glb`, `arch_market_hall.glb`, `arch_cafe_terrace.glb`
+  - Residential / Mid-rise: `arch_roman_apts.glb`, `arch_palazzo_row.glb`, `arch_burgher_row.glb`, `arch_brick_terrace.glb`, `arch_mansard_row.glb`, `arch_canal_houses.glb`, `arch_stone_houses.glb`, `arch_lisbon_houses.glb`, `arch_hillside_house.glb`
+  - Suburban / Industrial: `arch_garden_villa.glb`, `arch_suburb_corner.glb`, `arch_trade_units.glb`, `arch_brick_warehouse.glb`, `arch_cape_warehouse.glb`
+- **Mobile Optimization**: High-poly source meshes (>35K tris) were decimated with `meshoptimizer/gltfpack` (`-noq -kn -km -ke`) preserving original node hierarchy, PBR materials, and CC BY 4.0 attribution.

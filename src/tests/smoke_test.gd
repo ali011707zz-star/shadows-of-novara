@@ -496,6 +496,31 @@ func _run_tests() -> void:
 	await process_frame
 	_assert_true(int(ws_v13.call("get_stars")) == 0, "Smartphone police clear reset wanted stars to 0")
 
+
+	# 15. v0.14.0 AAA Mobile Visual Overhaul: ACES Lighting, Glow, Coastal Water, Full PBR Roads/Buildings, 510 Real 3D Arch, Zero-Overlap HLOD
+	var w_env: WorldEnvironment = arena.get_node_or_null("WorldEnvironment") as WorldEnvironment
+	_assert_true(w_env != null and w_env.environment != null and w_env.environment.tonemap_mode == Environment.TONE_MAPPER_ACES, "ACES cinematic tone mapping active (tonemap_mode=3)")
+	_assert_true(w_env != null and w_env.environment.glow_enabled, "Controlled mobile HDR Glow/Bloom active on Medium preset")
+	var hlod_node: Node3D = streamer.call("get_hlod") as Node3D
+	var water_mat: ShaderMaterial = hlod_node.call("get_water_shader_material") as ShaderMaterial if hlod_node != null else null
+	_assert_true(water_mat != null and water_mat.shader != null, "Animated CoastalWater shader active on CityHLOD ocean & waterways")
+	if gfx != null and w_env != null and water_mat != null:
+		gfx.call("apply_preset", "low")
+		_assert_true(not w_env.environment.glow_enabled and is_equal_approx(float(water_mat.get_shader_parameter("quality_level")), 0.0), "Low preset disables Glow & sets CoastalWater quality_level=0")
+		gfx.call("apply_preset", "high")
+		_assert_true(w_env.environment.glow_enabled and is_equal_approx(float(water_mat.get_shader_parameter("quality_level")), 2.0), "High preset enables Glow & sets CoastalWater quality_level=2")
+		gfx.call("apply_preset", "medium")
+	var chunk_builder_script: Script = load("res://src/world/city_chunk_builder.gd") as Script
+	var road_mat: ShaderMaterial = chunk_builder_script.call("get_shared_asphalt_material") as ShaderMaterial
+	_assert_true(road_mat != null and road_mat.get_shader_parameter("albedo_tex") != null and road_mat.get_shader_parameter("normal_tex") != null and road_mat.get_shader_parameter("rough_tex") != null, "Full 1K Poly Haven PBR (Albedo+Normal+Roughness) bound on road asphalt shader")
+	_assert_true(int(mani.get("total_landmarks_3d", 0)) >= 500, "v0.14.0 city hosts >= 500 real 3D architectural buildings/landmarks (actual=%d)" % int(mani.get("total_landmarks_3d", 0)))
+	_assert_true(int(mani.get("total_intersections", 0)) >= 100, "v0.14.0 road network maps >= 100 Zebra-crosswalk intersections (actual=%d)" % int(mani.get("total_intersections", 0)))
+	_assert_true(hlod_node != null and bool(hlod_node.call("is_chunk_hlod_masked", 8, 8)), "Zero-overlap HLOD chunk masking hides HLOD blocks inside loaded chunk (8,8)")
+	var stream_root: Node = streamer.get_node_or_null("StreamedChunks")
+	var c88: Node = stream_root.get_node_or_null("Chunk_8_8") if stream_root != null else null
+	_assert_true(c88 != null and c88.get_node_or_null("TreeCrowns") == null and c88.get_node_or_null("RoadCurbs") != null, "Loaded chunk replaced primitive sphere trees with real 3D props & added PBR RoadCurbs")
+	_assert_true(arena.get_node_or_null("GarageSign") != null and (arena.get_node("GarageSign") as Label3D).font != null, "Arabic UI & 3D signage font intact")
+
 	_finish()
 
 
@@ -630,7 +655,7 @@ func _bone_rot_range(anim: Animation, bone_name: String) -> float:
 
 func _finish() -> void:
 	if _failures.is_empty():
-		print("=== ALL v0.13.0 MEGA-WORLD SMOKE TESTS PASSED ===")
+		print("=== ALL v0.14.0 AAA VISUAL & MEGA-WORLD SMOKE TESTS PASSED ===")
 		quit(0)
 	else:
 		print("=== SMOKE TESTS FAILED (%d) ===" % _failures.size())

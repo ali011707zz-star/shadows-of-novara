@@ -1,33 +1,37 @@
 class_name CityChunkBuilder
 extends RefCounted
-## Incremental, frame-budgeted builder for a single 256m x 256m Novara city chunk.
-## Batches visuals into MultiMeshInstance3D (low draw calls), separates visual meshes from
-## StaticBody3D colliders, and supports smooth Bayer-dither fade-in/out transitions.
+## Incremental, frame-budgeted builder for a single 256m x 256m Novara city chunk (v0.14.0).
+## - Full 1K Poly Haven CC0 PBR asphalt + road-width-aware lane markings & tire wear
+## - Full 1K PBR sidewalks + granite curb strips + 4-way Zebra Crosswalks & intersection signage
+## - Real 3D PBR street furniture (MIT Gridfall Props) & real 3D trees via ChunkStreetDetail
+## - Full 1K PBR modular architectural infill (parapets, HVAC penthouses, balconies, awnings)
+## - Real 3D architectural buildings (CC BY 4.0) via ChunkLandmarkSpawner
 
 const FADE_SHADER: Shader = preload("res://src/world/fade_building.gdshader")
 const ASPHALT_SHADER: Shader = preload("res://src/world/eye_friendly_asphalt.gdshader")
+const PBR_DIR: String = "res://src/assets/cc0/polyhaven_pbr/"
 
 const STYLE_DEFS: Dictionary = {
-	"glass_tower":     [Color(0.28, 0.42, 0.56), Color(0.10, 0.22, 0.34), 0.24, 0.42, 0.85],
-	"modern_concrete": [Color(0.68, 0.70, 0.74), Color(0.14, 0.20, 0.26), 0.74, 0.10, 0.45],
-	"steel_office":    [Color(0.42, 0.48, 0.56), Color(0.12, 0.20, 0.28), 0.46, 0.36, 0.65],
-	"terracotta_shop": [Color(0.78, 0.52, 0.40), Color(0.16, 0.18, 0.22), 0.80, 0.04, 0.38],
-	"plaster_warm":    [Color(0.86, 0.80, 0.70), Color(0.15, 0.19, 0.24), 0.82, 0.04, 0.36],
-	"sand_apt":        [Color(0.80, 0.73, 0.60), Color(0.14, 0.18, 0.22), 0.84, 0.03, 0.34],
-	"industrial_bay":  [Color(0.50, 0.52, 0.55), Color(0.14, 0.16, 0.18), 0.76, 0.22, 0.22],
-	"concrete_dark":   [Color(0.38, 0.40, 0.44), Color(0.12, 0.16, 0.20), 0.78, 0.18, 0.28],
+	"glass_tower":     [Color(0.32, 0.46, 0.60), Color(0.08, 0.20, 0.34), 0.24, 0.44, 0.85, "metal_plate"],
+	"modern_concrete": [Color(0.74, 0.76, 0.79), Color(0.12, 0.19, 0.26), 0.72, 0.10, 0.48, "concrete_floor_worn_001"],
+	"steel_office":    [Color(0.46, 0.52, 0.60), Color(0.10, 0.19, 0.28), 0.44, 0.38, 0.68, "metal_plate"],
+	"terracotta_shop": [Color(0.84, 0.56, 0.44), Color(0.14, 0.17, 0.22), 0.80, 0.04, 0.40, "red_brick_03"],
+	"plaster_warm":    [Color(0.89, 0.83, 0.73), Color(0.14, 0.18, 0.24), 0.82, 0.04, 0.38, "painted_plaster_wall"],
+	"sand_apt":        [Color(0.84, 0.77, 0.64), Color(0.13, 0.17, 0.22), 0.84, 0.03, 0.36, "beige_wall_001"],
+	"industrial_bay":  [Color(0.56, 0.58, 0.61), Color(0.12, 0.15, 0.18), 0.76, 0.24, 0.24, "concrete_floor_02"],
+	"concrete_dark":   [Color(0.44, 0.46, 0.50), Color(0.11, 0.15, 0.20), 0.78, 0.18, 0.30, "concrete_floor_worn_001"],
 }
 
 static var _shared_asphalt_mat: ShaderMaterial = null
 static var _shared_sidewalk_mat: StandardMaterial3D = null
-static var _shared_lamp_mat: StandardMaterial3D = null
-static var _shared_foliage_mat: StandardMaterial3D = null
-static var _shared_trunk_mat: StandardMaterial3D = null
+static var _shared_curb_mat: StandardMaterial3D = null
+static var _shared_parapet_mat: StandardMaterial3D = null
+static var _shared_hvac_mat: StandardMaterial3D = null
+static var _shared_balcony_mat: StandardMaterial3D = null
 static var _shared_awning_mat: StandardMaterial3D = null
-static var _shared_bus_mat: StandardMaterial3D = null
+static var _shared_spire_mat: StandardMaterial3D = null
+static var _pbr_tex_cache: Dictionary = {}
 static var _unit_box: BoxMesh = null
-static var _unit_cyl: CylinderMesh = null
-static var _unit_sphere: SphereMesh = null
 
 var coord: Vector2i
 var root: Node3D = null
@@ -43,65 +47,99 @@ var _landmark_idx: int = 0
 var _ramp_idx: int = 0
 var _landmarks_spawned: int = 0
 var _vis_range_end: float = 420.0
+var _detail_scale: float = 1.0
 var _asset_getter: Callable = Callable()
+
+static func _load_tex(path: String) -> Texture2D:
+	if _pbr_tex_cache.has(path):
+		return _pbr_tex_cache[path] as Texture2D
+	if not ResourceLoader.exists(path):
+		return null
+	var t: Texture2D = load(path) as Texture2D
+	if t != null:
+		_pbr_tex_cache[path] = t
+	return t
+
+static func _make_triplanar_pbr(folder: String, tint: Color, rough: float, metal: float, scale_xyz: float, norm_scale: float) -> StandardMaterial3D:
+	var m: StandardMaterial3D = StandardMaterial3D.new()
+	m.albedo_color = tint
+	m.roughness = rough
+	m.metallic = metal
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3(scale_xyz, scale_xyz, scale_xyz)
+	var alb: Texture2D = _load_tex("%s%s/%s_color_1k.jpg" % [PBR_DIR, folder, folder])
+	var nrm: Texture2D = _load_tex("%s%s/%s_normal_gl_1k.jpg" % [PBR_DIR, folder, folder])
+	var rgh: Texture2D = _load_tex("%s%s/%s_roughness_1k.jpg" % [PBR_DIR, folder, folder])
+	if alb != null:
+		m.albedo_texture = alb
+	if nrm != null:
+		m.normal_enabled = true
+		m.normal_texture = nrm
+		m.normal_scale = norm_scale
+	if rgh != null:
+		m.roughness_texture = rgh
+	return m
 
 static func _ensure_shared() -> void:
 	if _unit_box == null:
 		_unit_box = BoxMesh.new()
 		_unit_box.size = Vector3.ONE
-	if _unit_cyl == null:
-		_unit_cyl = CylinderMesh.new()
-		_unit_cyl.top_radius = 0.5
-		_unit_cyl.bottom_radius = 0.5
-		_unit_cyl.height = 1.0
-		_unit_cyl.radial_segments = 8
-	if _unit_sphere == null:
-		_unit_sphere = SphereMesh.new()
-		_unit_sphere.radius = 0.5
-		_unit_sphere.height = 1.0
-		_unit_sphere.radial_segments = 8
-		_unit_sphere.rings = 5
 	if _shared_asphalt_mat == null:
 		_shared_asphalt_mat = ShaderMaterial.new()
 		_shared_asphalt_mat.shader = ASPHALT_SHADER
+		var a_col: Texture2D = _load_tex(PBR_DIR + "asphalt_02/asphalt_02_color_1k.jpg")
+		var a_nrm: Texture2D = _load_tex(PBR_DIR + "asphalt_02/asphalt_02_normal_gl_1k.jpg")
+		var a_rgh: Texture2D = _load_tex(PBR_DIR + "asphalt_02/asphalt_02_roughness_1k.jpg")
+		if a_col != null:
+			_shared_asphalt_mat.set_shader_parameter("albedo_tex", a_col)
+		if a_nrm != null:
+			_shared_asphalt_mat.set_shader_parameter("normal_tex", a_nrm)
+		if a_rgh != null:
+			_shared_asphalt_mat.set_shader_parameter("rough_tex", a_rgh)
+		_shared_asphalt_mat.set_shader_parameter("base_tint", Color(0.31, 0.33, 0.36))
+		_shared_asphalt_mat.set_shader_parameter("detail_tile_m", 7.5)
+		_shared_asphalt_mat.set_shader_parameter("detail_strength", 0.42)
+		_shared_asphalt_mat.set_shader_parameter("normal_strength", 0.55)
+		_shared_asphalt_mat.set_shader_parameter("roughness_base", 0.86)
+		_shared_asphalt_mat.set_shader_parameter("markings_enabled", 1.0)
 	if _shared_sidewalk_mat == null:
-		_shared_sidewalk_mat = StandardMaterial3D.new()
-		_shared_sidewalk_mat.albedo_color = Color(0.70, 0.68, 0.63)
-		_shared_sidewalk_mat.roughness = 0.88
-	if _shared_lamp_mat == null:
-		_shared_lamp_mat = StandardMaterial3D.new()
-		_shared_lamp_mat.albedo_color = Color(0.24, 0.26, 0.30)
-		_shared_lamp_mat.metallic = 0.55
-		_shared_lamp_mat.roughness = 0.42
-	if _shared_foliage_mat == null:
-		_shared_foliage_mat = StandardMaterial3D.new()
-		_shared_foliage_mat.albedo_color = Color(0.22, 0.46, 0.20)
-		_shared_foliage_mat.roughness = 0.86
-	if _shared_trunk_mat == null:
-		_shared_trunk_mat = StandardMaterial3D.new()
-		_shared_trunk_mat.albedo_color = Color(0.34, 0.24, 0.16)
-		_shared_trunk_mat.roughness = 0.92
+		_shared_sidewalk_mat = _make_triplanar_pbr("hexagonal_concrete_paving", Color(0.76, 0.74, 0.70), 0.90, 0.0, 0.32, 0.42)
+	if _shared_curb_mat == null:
+		_shared_curb_mat = _make_triplanar_pbr("concrete_floor_02", Color(0.64, 0.62, 0.59), 0.88, 0.0, 0.45, 0.35)
+	if _shared_parapet_mat == null:
+		_shared_parapet_mat = _make_triplanar_pbr("concrete_floor_worn_001", Color(0.68, 0.66, 0.62), 0.86, 0.04, 0.25, 0.35)
+	if _shared_hvac_mat == null:
+		_shared_hvac_mat = _make_triplanar_pbr("metal_plate", Color(0.56, 0.59, 0.63), 0.48, 0.52, 0.35, 0.40)
+	if _shared_balcony_mat == null:
+		_shared_balcony_mat = _make_triplanar_pbr("concrete_floor_02", Color(0.78, 0.76, 0.72), 0.82, 0.08, 0.35, 0.30)
 	if _shared_awning_mat == null:
 		_shared_awning_mat = StandardMaterial3D.new()
-		_shared_awning_mat.albedo_color = Color(0.72, 0.22, 0.18)
-		_shared_awning_mat.roughness = 0.72
-	if _shared_bus_mat == null:
-		_shared_bus_mat = StandardMaterial3D.new()
-		_shared_bus_mat.albedo_color = Color(0.18, 0.44, 0.68)
-		_shared_bus_mat.roughness = 0.32
-		_shared_bus_mat.metallic = 0.35
+		_shared_awning_mat.albedo_color = Color(0.62, 0.22, 0.19)
+		_shared_awning_mat.roughness = 0.78
+	if _shared_spire_mat == null:
+		_shared_spire_mat = _make_triplanar_pbr("metal_plate", Color(0.32, 0.36, 0.42), 0.38, 0.62, 0.35, 0.35)
 
-func _init(c: Vector2i, data: Dictionary, vis_end: float = 420.0, asset_getter: Callable = Callable()) -> void:
+static func get_shared_asphalt_material() -> ShaderMaterial:
+	_ensure_shared()
+	return _shared_asphalt_mat
+
+func _init(
+	c: Vector2i,
+	data: Dictionary,
+	vis_end: float = 420.0,
+	asset_getter: Callable = Callable(),
+	detail_scale: float = 1.0) -> void:
 	_ensure_shared()
 	coord = c
 	chunk_data = data
 	_vis_range_end = vis_end
 	_asset_getter = asset_getter
+	_detail_scale = clampf(detail_scale, 0.35, 1.0)
 	root = Node3D.new()
 	root.name = "Chunk_%d_%d" % [c.x, c.y]
 
 ## Advances incremental construction while strictly respecting `node_budget` (<= 50 nodes/frame).
-## Returns number of scene nodes created during this step.
 func step_build(node_budget: int) -> int:
 	if is_complete:
 		return 0
@@ -145,6 +183,7 @@ func _build_roads_and_sidewalks() -> int:
 		return 0
 	var mm_road: MultiMesh = MultiMesh.new()
 	mm_road.transform_format = MultiMesh.TRANSFORM_3D
+	mm_road.use_custom_data = true
 	mm_road.mesh = _unit_box
 	mm_road.instance_count = roads.size()
 
@@ -153,6 +192,11 @@ func _build_roads_and_sidewalks() -> int:
 	mm_sw.mesh = _unit_box
 	mm_sw.instance_count = roads.size() * 2
 
+	var mm_curb: MultiMesh = MultiMesh.new()
+	mm_curb.transform_format = MultiMesh.TRANSFORM_3D
+	mm_curb.mesh = _unit_box
+	mm_curb.instance_count = roads.size() * 2
+
 	for i: int in range(roads.size()):
 		var r: Array = roads[i] as Array
 		var x1: float = float(r[0])
@@ -160,50 +204,77 @@ func _build_roads_and_sidewalks() -> int:
 		var x2: float = float(r[2])
 		var z2: float = float(r[3])
 		var rw: float = float(r[4])
+		var rtype_str: String = String(r[5]) if r.size() > 5 else "secondary"
+		var rtype_id: float = 0.0
+		if rtype_str == "highway":
+			rtype_id = 3.0
+		elif rtype_str == "primary":
+			rtype_id = 2.0
+		elif rtype_str == "secondary":
+			rtype_id = 1.0
 		var dx: float = x2 - x1
 		var dz: float = z2 - z1
-		var seg_l: float = maxf(Vector2(dx, dz).length(), 1.0) + 3.0
+		var seg_raw: float = maxf(Vector2(dx, dz).length(), 1.0)
+		var seg_l: float = seg_raw + 3.0
 		var ang: float = atan2(dx, dz)
 		var mx: float = 0.5 * (x1 + x2)
 		var mz: float = 0.5 * (z1 + z2)
 		var basis_r: Basis = Basis(Vector3.UP, ang).scaled(Vector3(rw, 0.04, seg_l))
 		mm_road.set_instance_transform(i, Transform3D(basis_r, Vector3(mx, 0.025, mz)))
+		mm_road.set_instance_custom_data(i, Color(rw, seg_l, rtype_id, 0.0))
 
-		# Raised curb sidewalks flanking each road segment
-		var nx: float = -dz / maxf(Vector2(dx, dz).length(), 0.01)
-		var nz: float = dx / maxf(Vector2(dx, dz).length(), 0.01)
-		var sw_w: float = 2.4
+		# Raised PBR sidewalks + stone curb edge strips flanking each road segment
+		var nx: float = -dz / maxf(seg_raw, 0.01)
+		var nz: float = dx / maxf(seg_raw, 0.01)
+		var sw_w: float = 2.6
 		var off: float = rw * 0.5 + sw_w * 0.5
 		var basis_s: Basis = Basis(Vector3.UP, ang).scaled(Vector3(sw_w, 0.10, seg_l))
 		mm_sw.set_instance_transform(i * 2, Transform3D(basis_s, Vector3(mx + nx * off, 0.06, mz + nz * off)))
 		mm_sw.set_instance_transform(i * 2 + 1, Transform3D(basis_s, Vector3(mx - nx * off, 0.06, mz - nz * off)))
 
+		var curb_off: float = rw * 0.5 + 0.14
+		var basis_c: Basis = Basis(Vector3.UP, ang).scaled(Vector3(0.28, 0.14, seg_l))
+		mm_curb.set_instance_transform(i * 2, Transform3D(basis_c, Vector3(mx + nx * curb_off, 0.075, mz + nz * curb_off)))
+		mm_curb.set_instance_transform(i * 2 + 1, Transform3D(basis_c, Vector3(mx - nx * curb_off, 0.075, mz - nz * curb_off)))
+
 	var mmi_r: MultiMeshInstance3D = MultiMeshInstance3D.new()
-	mmi_r.name = "RoadsVisual"
+	mmi_r.name = "Roads"
 	mmi_r.multimesh = mm_road
 	mmi_r.material_override = _shared_asphalt_mat
 	mmi_r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi_r.visibility_range_end = _vis_range_end + 80.0
 	root.add_child(mmi_r)
 
 	var mmi_s: MultiMeshInstance3D = MultiMeshInstance3D.new()
-	mmi_s.name = "SidewalksVisual"
+	mmi_s.name = "Sidewalks"
 	mmi_s.multimesh = mm_sw
 	mmi_s.material_override = _shared_sidewalk_mat
 	mmi_s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi_s.visibility_range_end = _vis_range_end * 0.82
+	mmi_s.visibility_range_end = _vis_range_end * 0.85
 	root.add_child(mmi_s)
-	return 2
+
+	var mmi_c: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	mmi_c.name = "RoadCurbs"
+	mmi_c.multimesh = mm_curb
+	mmi_c.material_override = _shared_curb_mat
+	mmi_c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi_c.visibility_range_end = minf(_vis_range_end * 0.65, 220.0)
+	root.add_child(mmi_c)
+	return 3
 
 func _build_buildings_visuals() -> int:
 	var bldgs: Array = chunk_data.get("buildings", []) as Array
 	if bldgs.is_empty():
 		return 0
 	var by_style: Dictionary = {}
+	var parapets: Array[Transform3D] = []
+	var hvacs: Array[Transform3D] = []
+	var balconies: Array[Transform3D] = []
 	var awnings: Array[Transform3D] = []
 	var spires: Array[Transform3D] = []
 
-	for b_var: Variant in bldgs:
-		var b: Array = b_var as Array
+	for b_idx: int in range(bldgs.size()):
+		var b: Array = bldgs[b_idx] as Array
 		var cx: float = float(b[0])
 		var cz: float = float(b[1])
 		var bw: float = float(b[2])
@@ -215,13 +286,43 @@ func _build_buildings_visuals() -> int:
 		var roof_type: int = int(b[9])
 		if not by_style.has(style):
 			by_style[style] = []
-		var xf: Transform3D = Transform3D(Basis(Vector3.UP, -ang).scaled(Vector3(bw, bh, bd)), Vector3(cx, bh * 0.5, cz))
+		var rot_b: Basis = Basis(Vector3.UP, -ang)
+		var xf: Transform3D = Transform3D(rot_b.scaled(Vector3(bw, bh, bd)), Vector3(cx, bh * 0.5, cz))
 		(by_style[style] as Array).append(xf)
+
+		# Modular Cornice / Roof Parapet Ledge (gives every infill building real architectural framing!)
+		parapets.append(Transform3D(rot_b.scaled(Vector3(bw + 0.55, 0.58, bd + 0.55)), Vector3(cx, bh + 0.24, cz)))
+
+		# Rooftop Mechanical Penthouse & HVAC Units on buildings >= 10m tall
+		if bh >= 10.0 and bw >= 7.0 and bd >= 7.0:
+			var ph_w: float = clampf(bw * 0.34, 2.4, 7.5)
+			var ph_d: float = clampf(bd * 0.30, 2.2, 6.5)
+			var ph_h: float = 2.1 if bh >= 18.0 else 1.35
+			var off_local: Vector3 = rot_b * Vector3(bw * 0.14, 0.0, -bd * 0.12)
+			hvacs.append(Transform3D(rot_b.scaled(Vector3(ph_w, ph_h, ph_d)), Vector3(cx + off_local.x, bh + 0.45 + ph_h * 0.5, cz + off_local.z)))
+			# Second smaller chiller box
+			var off2: Vector3 = rot_b * Vector3(-bw * 0.20, 0.0, bd * 0.16)
+			hvacs.append(Transform3D(rot_b.scaled(Vector3(1.6, 0.95, 1.3)), Vector3(cx + off2.x, bh + 0.95, cz + off2.z)))
+
+		# Projecting Residential Balconies on mid-rise residential / warm plaster / terracotta buildings
+		if _detail_scale >= 0.75 and bh >= 9.0 and bh <= 34.0 and (style == "plaster_warm" or style == "sand_apt" or style == "terracotta_shop"):
+			var floors: int = mini(int(bh / 3.8), 6)
+			var balc_w: float = clampf(bw * 0.46, 2.8, 7.2)
+			for fl: int in range(1, floors):
+				var by_y: float = float(fl) * 3.6 + 0.55
+				if by_y > bh - 1.8:
+					break
+				var f_off: Vector3 = rot_b * Vector3(0.0, 0.0, bd * 0.5 + 0.55)
+				balconies.append(Transform3D(rot_b.scaled(Vector3(balc_w, 0.92, 1.15)), Vector3(cx + f_off.x, by_y, cz + f_off.z)))
+				if fl % 2 == 1:
+					var b_off: Vector3 = rot_b * Vector3(0.0, 0.0, -(bd * 0.5 + 0.55))
+					balconies.append(Transform3D(rot_b.scaled(Vector3(balc_w, 0.92, 1.15)), Vector3(cx + b_off.x, by_y, cz + b_off.z)))
+
 		if has_awning == 1:
-			var a_xf: Transform3D = Transform3D(Basis(Vector3.UP, -ang).scaled(Vector3(bw + 1.4, 0.35, bd + 1.4)), Vector3(cx, 3.35, cz))
+			var a_xf: Transform3D = Transform3D(rot_b.scaled(Vector3(bw + 1.5, 0.36, bd + 1.5)), Vector3(cx, 3.40, cz))
 			awnings.append(a_xf)
 		if roof_type == 2:
-			var s_xf: Transform3D = Transform3D(Basis(Vector3.UP, -ang).scaled(Vector3(bw * 0.35, 7.5, bd * 0.35)), Vector3(cx, bh + 3.75, cz))
+			var s_xf: Transform3D = Transform3D(rot_b.scaled(Vector3(bw * 0.34, 7.2, bd * 0.34)), Vector3(cx, bh + 3.60, cz))
 			spires.append(s_xf)
 
 	var created: int = 0
@@ -233,10 +334,20 @@ func _build_buildings_visuals() -> int:
 		mm.instance_count = xfs.size()
 		for i: int in range(xfs.size()):
 			mm.set_instance_transform(i, xfs[i] as Transform3D)
-
 		var def: Array = STYLE_DEFS.get(style_key, STYLE_DEFS["plaster_warm"]) as Array
 		var smat: ShaderMaterial = ShaderMaterial.new()
 		smat.shader = FADE_SHADER
+		var pbr_folder: String = String(def[5])
+		var w_col: Texture2D = _load_tex("%s%s/%s_color_1k.jpg" % [PBR_DIR, pbr_folder, pbr_folder])
+		var w_nrm: Texture2D = _load_tex("%s%s/%s_normal_gl_1k.jpg" % [PBR_DIR, pbr_folder, pbr_folder])
+		var w_rgh: Texture2D = _load_tex("%s%s/%s_roughness_1k.jpg" % [PBR_DIR, pbr_folder, pbr_folder])
+		if w_col != null:
+			smat.set_shader_parameter("wall_albedo_tex", w_col)
+		if w_nrm != null:
+			smat.set_shader_parameter("wall_normal_tex", w_nrm)
+		if w_rgh != null:
+			smat.set_shader_parameter("wall_rough_tex", w_rgh)
+		smat.set_shader_parameter("use_pbr_textures", 1.0 if w_col != null else 0.0)
 		smat.set_shader_parameter("base_color", def[0] as Color)
 		smat.set_shader_parameter("window_color", def[1] as Color)
 		smat.set_shader_parameter("roughness_val", float(def[2]))
@@ -246,7 +357,6 @@ func _build_buildings_visuals() -> int:
 		smat.set_shader_parameter("dist_fade_start", _vis_range_end * 0.72)
 		smat.set_shader_parameter("dist_fade_end", _vis_range_end)
 		fade_materials.append(smat)
-
 		var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
 		mmi.name = "Bldgs_%s" % style_key
 		mmi.multimesh = mm
@@ -256,75 +366,19 @@ func _build_buildings_visuals() -> int:
 		root.add_child(mmi)
 		created += 1
 
+	if not parapets.is_empty():
+		created += _add_mm("RoofParapets", _unit_box, parapets, _shared_parapet_mat, _vis_range_end * 0.90)
+	if not hvacs.is_empty():
+		created += _add_mm("RoofHVACUnits", _unit_box, hvacs, _shared_hvac_mat, _vis_range_end * 0.75)
+	if not balconies.is_empty():
+		created += _add_mm("BuildingBalconies", _unit_box, balconies, _shared_balcony_mat, minf(_vis_range_end * 0.60, 210.0))
 	if not awnings.is_empty():
-		var mm_a: MultiMesh = MultiMesh.new()
-		mm_a.transform_format = MultiMesh.TRANSFORM_3D
-		mm_a.mesh = _unit_box
-		mm_a.instance_count = awnings.size()
-		for i: int in range(awnings.size()):
-			mm_a.set_instance_transform(i, awnings[i])
-		var mmi_a: MultiMeshInstance3D = MultiMeshInstance3D.new()
-		mmi_a.name = "ShopAwnings"
-		mmi_a.multimesh = mm_a
-		mmi_a.material_override = _shared_awning_mat
-		mmi_a.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mmi_a.visibility_range_end = 190.0
-		root.add_child(mmi_a)
-		created += 1
-
+		created += _add_mm("ShopAwnings", _unit_box, awnings, _shared_awning_mat, 195.0)
 	if not spires.is_empty():
-		var mm_sp: MultiMesh = MultiMesh.new()
-		mm_sp.transform_format = MultiMesh.TRANSFORM_3D
-		mm_sp.mesh = _unit_box
-		mm_sp.instance_count = spires.size()
-		for i: int in range(spires.size()):
-			mm_sp.set_instance_transform(i, spires[i])
-		var mmi_sp: MultiMeshInstance3D = MultiMeshInstance3D.new()
-		mmi_sp.name = "RoofSpires"
-		mmi_sp.multimesh = mm_sp
-		mmi_sp.material_override = _shared_lamp_mat
-		mmi_sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mmi_sp.visibility_range_end = _vis_range_end
-		root.add_child(mmi_sp)
-		created += 1
-
+		created += _add_mm("RoofSpires", _unit_box, spires, _shared_spire_mat, _vis_range_end)
 	return created
 
-func _build_props_visuals() -> int:
-	var props: Array = chunk_data.get("props", []) as Array
-	if props.is_empty():
-		return 0
-	var lamp_xfs: Array[Transform3D] = []
-	var trunk_xfs: Array[Transform3D] = []
-	var crown_xfs: Array[Transform3D] = []
-	var bus_xfs: Array[Transform3D] = []
-
-	for p_var: Variant in props:
-		var p: Array = p_var as Array
-		var kind: String = String(p[0])
-		var px: float = float(p[1])
-		var pz: float = float(p[2])
-		var v: float = float(p[3])
-		if kind == "lamp" or kind == "traffic_light":
-			lamp_xfs.append(Transform3D(Basis().scaled(Vector3(0.22, 6.2, 0.22)), Vector3(px, 3.1, pz)))
-		elif kind == "tree":
-			var sc: float = clampf(v, 0.85, 1.35)
-			trunk_xfs.append(Transform3D(Basis().scaled(Vector3(0.45 * sc, 2.8 * sc, 0.45 * sc)), Vector3(px, 1.4 * sc, pz)))
-			crown_xfs.append(Transform3D(Basis().scaled(Vector3(3.6 * sc, 3.8 * sc, 3.6 * sc)), Vector3(px, 4.1 * sc, pz)))
-		elif kind == "bus_stop":
-			bus_xfs.append(Transform3D(Basis(Vector3.UP, v).scaled(Vector3(1.8, 2.6, 4.4)), Vector3(px, 1.3, pz)))
-
-	var created: int = 0
-	if not lamp_xfs.is_empty():
-		created += _add_prop_mm("StreetLamps", _unit_cyl, lamp_xfs, _shared_lamp_mat, 180.0)
-	if not trunk_xfs.is_empty():
-		created += _add_prop_mm("TreeTrunks", _unit_cyl, trunk_xfs, _shared_trunk_mat, 220.0)
-		created += _add_prop_mm("TreeCrowns", _unit_sphere, crown_xfs, _shared_foliage_mat, 240.0)
-	if not bus_xfs.is_empty():
-		created += _add_prop_mm("BusStops", _unit_box, bus_xfs, _shared_bus_mat, 190.0)
-	return created
-
-func _add_prop_mm(nm: String, mesh: Mesh, xfs: Array[Transform3D], mat: Material, vis_end: float) -> int:
+func _add_mm(nm: String, mesh: Mesh, xfs: Array[Transform3D], mat: Material, vis_end: float) -> int:
 	var mm: MultiMesh = MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
@@ -340,6 +394,9 @@ func _add_prop_mm(nm: String, mesh: Mesh, xfs: Array[Transform3D], mat: Material
 	root.add_child(mmi)
 	return 1
 
+func _build_props_visuals() -> int:
+	return ChunkStreetDetail.build_intersections_and_furniture(root, chunk_data, _vis_range_end, _detail_scale)
+
 func _build_building_colliders(budget: int) -> int:
 	var bldgs: Array = chunk_data.get("buildings", []) as Array
 	if bldgs.is_empty():
@@ -352,7 +409,6 @@ func _build_building_colliders(budget: int) -> int:
 		_collider_body.collision_mask = 0
 		root.add_child(_collider_body)
 		created += 1
-
 	var limit: int = mini(_bldg_col_idx + maxi(budget, 1), bldgs.size())
 	while _bldg_col_idx < limit:
 		var b: Array = bldgs[_bldg_col_idx] as Array
