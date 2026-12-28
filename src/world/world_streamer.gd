@@ -162,6 +162,11 @@ func apply_quality_preset(radius: int, vis_end: float, detail_scale: float = 0.8
 		_hlod.set_visibility_distance(0.0, 2650.0)
 		_hlod.set_water_quality(water_quality)
 
+	var pname: String = "high" if _detail_scale >= 0.95 else ("low" if _detail_scale <= 0.55 else "medium")
+	for cb_var: Variant in _loaded_chunks.values():
+		var cb: CityChunkBuilder = cb_var as CityChunkBuilder
+		if cb != null:
+			cb.apply_visibility_profile(pname, visibility_range_end)
 func set_night_emission(level: float) -> void:
 	_night_emission = level
 	for b_var: Variant in _loaded_chunks.values():

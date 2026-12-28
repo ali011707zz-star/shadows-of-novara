@@ -20,6 +20,8 @@ const PRESETS: Dictionary = {
 		"vis_end": 270.0,
 		"max_parked": 6,
 		"max_peds": 8,
+		"mip_bias": 0.45,
+		"mesh_lod": 1.6,
 	},
 	"medium": {
 		"label_ar": "متوسط",
@@ -35,6 +37,8 @@ const PRESETS: Dictionary = {
 		"vis_end": 410.0,
 		"max_parked": 12,
 		"max_peds": 14,
+		"mip_bias": 0.0,
+		"mesh_lod": 1.0,
 	},
 	"high": {
 		"label_ar": "عالي",
@@ -50,6 +54,8 @@ const PRESETS: Dictionary = {
 		"vis_end": 540.0,
 		"max_parked": 18,
 		"max_peds": 18,
+		"mip_bias": -0.25,
+		"mesh_lod": 0.75,
 	},
 }
 
@@ -86,6 +92,8 @@ func apply_preset(preset_name: String) -> void:
 	var vp: Viewport = get_viewport()
 	if vp != null:
 		vp.scaling_3d_scale = float(cfg["scale_3d"])
+		vp.texture_mipmap_bias = float(cfg["mip_bias"])
+		vp.mesh_lod_threshold = float(cfg["mesh_lod"])
 	if _sun != null:
 		_sun.shadow_enabled = bool(cfg["shadows"])
 		_sun.directional_shadow_max_distance = float(cfg["shadow_dist"])

@@ -68,6 +68,7 @@ static func _make_triplanar_pbr(folder: String, tint: Color, rough: float, metal
 	m.metallic = metal
 	m.uv1_triplanar = true
 	m.uv1_world_triplanar = true
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	m.uv1_scale = Vector3(scale_xyz, scale_xyz, scale_xyz)
 	var alb: Texture2D = _load_tex("%s%s/%s_color_1k.jpg" % [PBR_DIR, folder, folder])
 	var nrm: Texture2D = _load_tex("%s%s/%s_normal_gl_1k.jpg" % [PBR_DIR, folder, folder])
@@ -534,3 +535,16 @@ func _build_stunt_ramps() -> int:
 
 func get_landmark_count() -> int:
 	return _landmarks_spawned
+
+func apply_visibility_profile(preset_name: String, vis_end: float) -> void:
+	_vis_range_end = vis_end
+	_vis_profile = RoadVisibilityProfile.for_preset(preset_name, vis_end)
+	if root == null or not is_instance_valid(root):
+		return
+	for nm: String in ["Roads", "Sidewalks", "RoadCurbs", "IntersectionAprons"]:
+		var n: Node = root.get_node_or_null(nm)
+		if n is GeometryInstance3D:
+			_vis_profile.apply_road_ensemble(n as GeometryInstance3D)
+	var mk: Node = root.get_node_or_null("IntersectionMarkings")
+	if mk is GeometryInstance3D:
+		_vis_profile.apply_road_markings(mk as GeometryInstance3D)
