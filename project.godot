@@ -6,8 +6,8 @@ config_version=5
 [application]
 
 config/name="Shadows of Novara"
-config/description="3D Open-World Action-Adventure Prototype (v0.8.0)"
-config/version="0.12.0"
+config/description="3D Open-World Action-Adventure — Novara Mega-World (v0.14.0)"
+config/version="0.14.0"
 run/main_scene="res://src/world/test_arena.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 
