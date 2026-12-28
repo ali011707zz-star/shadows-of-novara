@@ -97,7 +97,9 @@ jobs:
           echo "JAVA_HOME=${JAVA_HOME}"
 
       - name: Import Assets (strict)
-        run: godot --headless --path . --import
+        run: |
+          godot --headless --path . --import
+          godot --headless --path . --import
 
       - name: Run Headless Smoke Test
         run: godot --headless --path . --script res://src/tests/smoke_test.gd

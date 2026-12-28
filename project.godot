@@ -94,3 +94,12 @@ rendering_device/fallback_to_opengl3=true
 textures/vram_compression/import_etc2_astc=true
 lights_and_shadows/directional_shadow/size.mobile=1024
 anti_aliasing/quality/screen_space_aa=0
+
+[importer_defaults]
+
+texture={
+"compress/lossy_quality": 0.78,
+"compress/mode": 1,
+"mipmaps/generate": true,
+"process/size_limit": 1024
+}
