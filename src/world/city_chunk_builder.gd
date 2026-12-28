@@ -47,6 +47,7 @@ var _landmark_idx: int = 0
 var _ramp_idx: int = 0
 var _landmarks_spawned: int = 0
 var _vis_range_end: float = 420.0
+var _vis_profile: RoadVisibilityProfile = null
 var _detail_scale: float = 1.0
 var _asset_getter: Callable = Callable()
 
@@ -136,6 +137,8 @@ func _init(
 	_vis_range_end = vis_end
 	_asset_getter = asset_getter
 	_detail_scale = clampf(detail_scale, 0.35, 1.0)
+	var preset_name: String = "high" if detail_scale >= 0.95 else ("low" if detail_scale <= 0.55 else "medium")
+	_vis_profile = RoadVisibilityProfile.for_preset(preset_name, _vis_range_end)
 	root = Node3D.new()
 	root.name = "Chunk_%d_%d" % [c.x, c.y]
 
@@ -237,12 +240,13 @@ func _build_roads_and_sidewalks() -> int:
 		mm_curb.set_instance_transform(i * 2, Transform3D(basis_c, Vector3(mx + nx * curb_off, 0.075, mz + nz * curb_off)))
 		mm_curb.set_instance_transform(i * 2 + 1, Transform3D(basis_c, Vector3(mx - nx * curb_off, 0.075, mz - nz * curb_off)))
 
+	var created_nodes: int = 3
 	var mmi_r: MultiMeshInstance3D = MultiMeshInstance3D.new()
 	mmi_r.name = "Roads"
 	mmi_r.multimesh = mm_road
 	mmi_r.material_override = _shared_asphalt_mat
 	mmi_r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi_r.visibility_range_end = _vis_range_end + 80.0
+	_vis_profile.apply_road_ensemble(mmi_r)
 	root.add_child(mmi_r)
 
 	var mmi_s: MultiMeshInstance3D = MultiMeshInstance3D.new()
@@ -250,7 +254,7 @@ func _build_roads_and_sidewalks() -> int:
 	mmi_s.multimesh = mm_sw
 	mmi_s.material_override = _shared_sidewalk_mat
 	mmi_s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi_s.visibility_range_end = _vis_range_end * 0.85
+	_vis_profile.apply_road_ensemble(mmi_s)
 	root.add_child(mmi_s)
 
 	var mmi_c: MultiMeshInstance3D = MultiMeshInstance3D.new()
@@ -258,9 +262,70 @@ func _build_roads_and_sidewalks() -> int:
 	mmi_c.multimesh = mm_curb
 	mmi_c.material_override = _shared_curb_mat
 	mmi_c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi_c.visibility_range_end = minf(_vis_range_end * 0.65, 220.0)
+	_vis_profile.apply_road_ensemble(mmi_c)
 	root.add_child(mmi_c)
-	return 3
+
+	# Intersection corner asphalt aprons (unified road ensemble range -> zero seam gaps!)
+	var inters: Array = chunk_data.get("intersections", []) as Array
+	if not inters.is_empty():
+		var mm_ap: MultiMesh = MultiMesh.new()
+		mm_ap.transform_format = MultiMesh.TRANSFORM_3D
+		mm_ap.use_custom_data = true
+		mm_ap.mesh = _unit_box
+		mm_ap.instance_count = inters.size()
+		for ii: int in range(inters.size()):
+			var it: Array = inters[ii] as Array
+			var ix: float = float(it[0])
+			var iz: float = float(it[1])
+			var irw: float = clampf(float(it[2]), 10.0, 22.0) + 3.2
+			mm_ap.set_instance_transform(ii, Transform3D(Basis().scaled(Vector3(irw, 0.038, irw)), Vector3(ix, 0.022, iz)))
+			mm_ap.set_instance_custom_data(ii, Color(irw, irw, 0.0, 0.0))
+		var mmi_ap: MultiMeshInstance3D = MultiMeshInstance3D.new()
+		mmi_ap.name = "IntersectionAprons"
+		mmi_ap.multimesh = mm_ap
+		mmi_ap.material_override = _shared_asphalt_mat
+		mmi_ap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_vis_profile.apply_road_ensemble(mmi_ap)
+		root.add_child(mmi_ap)
+		created_nodes += 1
+
+	# Physical raised sidewalk slabs (y=0.11m top surface) for real CharacterBody3D & Foot IK stepping!
+	var sw_body: StaticBody3D = StaticBody3D.new()
+	sw_body.name = "SidewalkColliders"
+	sw_body.collision_layer = 1
+	sw_body.collision_mask = 0
+	var max_sw_cols: int = mini(roads.size(), 24)
+	for i: int in range(max_sw_cols):
+		var r: Array = roads[i] as Array
+		var x1: float = float(r[0])
+		var z1: float = float(r[1])
+		var x2: float = float(r[2])
+		var z2: float = float(r[3])
+		var rw: float = float(r[4])
+		var dx: float = x2 - x1
+		var dz: float = z2 - z1
+		var seg_raw: float = Vector2(dx, dz).length()
+		if seg_raw < 3.0:
+			continue
+		var seg_l: float = seg_raw + 2.0
+		var ang: float = atan2(dx, dz)
+		var mx: float = 0.5 * (x1 + x2)
+		var mz: float = 0.5 * (z1 + z2)
+		var nx: float = -dz / seg_raw
+		var nz: float = dx / seg_raw
+		var sw_w: float = 2.6
+		var off: float = rw * 0.5 + sw_w * 0.5
+		var rot_b: Basis = Basis(Vector3.UP, ang)
+		var bs: BoxShape3D = BoxShape3D.new()
+		bs.size = Vector3(sw_w, 0.11, seg_l)
+		for side: float in [-1.0, 1.0]:
+			var cs: CollisionShape3D = CollisionShape3D.new()
+			cs.shape = bs
+			cs.transform = Transform3D(rot_b, Vector3(mx + nx * off * side, 0.055, mz + nz * off * side))
+			sw_body.add_child(cs)
+	root.add_child(sw_body)
+	created_nodes += 1
+	return created_nodes
 
 func _build_buildings_visuals() -> int:
 	var bldgs: Array = chunk_data.get("buildings", []) as Array
@@ -362,20 +427,20 @@ func _build_buildings_visuals() -> int:
 		mmi.multimesh = mm
 		mmi.material_override = smat
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		mmi.visibility_range_end = _vis_range_end + 40.0
+		_vis_profile.apply_range(mmi, _vis_profile.building_detail_end, 30.0)
 		root.add_child(mmi)
 		created += 1
 
 	if not parapets.is_empty():
-		created += _add_mm("RoofParapets", _unit_box, parapets, _shared_parapet_mat, _vis_range_end * 0.90)
+		created += _add_mm("RoofParapets", _unit_box, parapets, _shared_parapet_mat, _vis_profile.building_parapet_end)
 	if not hvacs.is_empty():
-		created += _add_mm("RoofHVACUnits", _unit_box, hvacs, _shared_hvac_mat, _vis_range_end * 0.75)
+		created += _add_mm("RoofHVACUnits", _unit_box, hvacs, _shared_hvac_mat, _vis_profile.building_hvac_end)
 	if not balconies.is_empty():
-		created += _add_mm("BuildingBalconies", _unit_box, balconies, _shared_balcony_mat, minf(_vis_range_end * 0.60, 210.0))
+		created += _add_mm("BuildingBalconies", _unit_box, balconies, _shared_balcony_mat, _vis_profile.building_balcony_end)
 	if not awnings.is_empty():
-		created += _add_mm("ShopAwnings", _unit_box, awnings, _shared_awning_mat, 195.0)
+		created += _add_mm("ShopAwnings", _unit_box, awnings, _shared_awning_mat, _vis_profile.building_awning_end)
 	if not spires.is_empty():
-		created += _add_mm("RoofSpires", _unit_box, spires, _shared_spire_mat, _vis_range_end)
+		created += _add_mm("RoofSpires", _unit_box, spires, _shared_spire_mat, _vis_profile.building_detail_end)
 	return created
 
 func _add_mm(nm: String, mesh: Mesh, xfs: Array[Transform3D], mat: Material, vis_end: float) -> int:
@@ -390,12 +455,12 @@ func _add_mm(nm: String, mesh: Mesh, xfs: Array[Transform3D], mat: Material, vis
 	mmi.multimesh = mm
 	mmi.material_override = mat
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.visibility_range_end = vis_end
+	_vis_profile.apply_range(mmi, vis_end, 24.0)
 	root.add_child(mmi)
 	return 1
 
 func _build_props_visuals() -> int:
-	return ChunkStreetDetail.build_intersections_and_furniture(root, chunk_data, _vis_range_end, _detail_scale)
+	return ChunkStreetDetail.build_intersections_and_furniture(root, chunk_data, _vis_range_end, _detail_scale, _vis_profile)
 
 func _build_building_colliders(budget: int) -> int:
 	var bldgs: Array = chunk_data.get("buildings", []) as Array

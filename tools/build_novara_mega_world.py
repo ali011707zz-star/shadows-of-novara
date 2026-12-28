@@ -606,6 +606,90 @@ for cx in range(4, 12):
         if chosen_indices:
             ch["buildings"] = [b for i, b in enumerate(ch["buildings"]) if i not in chosen_indices]
 
+# ==============================================================================
+# 4B. EXACT 256m CHUNK-BORDER ROAD SPLITTING & SEAM STITCHING (v0.15.0)
+# Guarantees NO road segment or flanking sidewalk EVER disappears across chunk borders!
+# ==============================================================================
+BORDER_STITCH_OVERLAP = 1.6
+
+def _split_road_across_chunk_grid(x1, z1, x2, z2, rw, rtype):
+    dx = x2 - x1
+    dz = z2 - z1
+    seg_len = math.hypot(dx, dz)
+    if seg_len < 1.0:
+        return []
+    ts = [0.0, 1.0]
+    # Collect exact parametric intersections with every 256m X boundary
+    if abs(dx) > 1e-4:
+        k_min = int(math.floor((min(x1, x2) + HALF_WORLD) / CHUNK_SIZE))
+        k_max = int(math.ceil((max(x1, x2) + HALF_WORLD) / CHUNK_SIZE))
+        for k in range(k_min, k_max + 1):
+            bx = -HALF_WORLD + k * CHUNK_SIZE
+            t = (bx - x1) / dx
+            if 0.002 < t < 0.998:
+                ts.append(t)
+    # Collect exact parametric intersections with every 256m Z boundary
+    if abs(dz) > 1e-4:
+        k_min = int(math.floor((min(z1, z2) + HALF_WORLD) / CHUNK_SIZE))
+        k_max = int(math.ceil((max(z1, z2) + HALF_WORLD) / CHUNK_SIZE))
+        for k in range(k_min, k_max + 1):
+            bz = -HALF_WORLD + k * CHUNK_SIZE
+            t = (bz - z1) / dz
+            if 0.002 < t < 0.998:
+                ts.append(t)
+    ts.sort()
+    # Merge near-identical crossing parameters (e.g. diagonal corner crossings)
+    clean_ts = [ts[0]]
+    for t in ts[1:]:
+        if (t - clean_ts[-1]) * seg_len >= 1.2:
+            clean_ts.append(t)
+    if clean_ts[-1] < 0.999:
+        clean_ts[-1] = 1.0
+
+    ux, uz = dx / seg_len, dz / seg_len
+    pieces = []
+    for i in range(len(clean_ts) - 1):
+        t0, t1 = clean_ts[i], clean_ts[i + 1]
+        ax, az = x1 + dx * t0, z1 + dz * t0
+        bx, bz = x1 + dx * t1, z1 + dz * t1
+        mx, mz = 0.5 * (ax + bx), 0.5 * (az + bz)
+        cx, cz = chunk_of(mx, mz)
+        # Apply clean tangent stitch overlap ONLY on cut internal borders so seams never crack
+        if i > 0:
+            ax -= ux * BORDER_STITCH_OVERLAP
+            az -= uz * BORDER_STITCH_OVERLAP
+        if i < len(clean_ts) - 2:
+            bx += ux * BORDER_STITCH_OVERLAP
+            bz += uz * BORDER_STITCH_OVERLAP
+        pieces.append((cx, cz, [round(ax, 2), round(az, 2), round(bx, 2), round(bz, 2), round(float(rw), 1), rtype]))
+    return pieces
+
+raw_all_roads = []
+for ch in chunks.values():
+    raw_all_roads.extend(ch["roads"])
+    ch["roads"] = []
+
+stitched_split_count = 0
+seen_per_chunk = {coord: set() for coord in chunks}
+for r in raw_all_roads:
+    x1, z1, x2, z2 = float(r[0]), float(r[1]), float(r[2]), float(r[3])
+    rw = float(r[4])
+    rtype = str(r[5]) if len(r) > 5 else "secondary"
+    pieces = _split_road_across_chunk_grid(x1, z1, x2, z2, rw, rtype)
+    if len(pieces) > 1:
+        stitched_split_count += len(pieces)
+    for (cx, cz, seg) in pieces:
+        # Quantized dedupe key (direction-agnostic)
+        p_a = (int(round(seg[0] * 0.5)), int(round(seg[1] * 0.5)))
+        p_b = (int(round(seg[2] * 0.5)), int(round(seg[3] * 0.5)))
+        dkey = (min(p_a, p_b), max(p_a, p_b), int(round(seg[4])))
+        if dkey in seen_per_chunk[(cx, cz)]:
+            continue
+        seen_per_chunk[(cx, cz)].add(dkey)
+        chunks[(cx, cz)]["roads"].append(seg)
+
+print(f"Border Road Stitching (v0.15.0): {len(raw_all_roads)} raw segments -> {stitched_split_count} cross-border stitched pieces across 256 chunks!")
+
 # Detect real street intersections per chunk for 4-way Zebra Crosswalks, Stop Bars, Turn Arrows & Traffic Lights!
 total_intersections = 0
 for (cx, cz), ch in chunks.items():
@@ -696,7 +780,8 @@ landmarks_meta = [
 ]
 
 manifest = {
-    "version": "0.14.0",
+    "version": "0.15.0",
+    "border_stitched_roads": stitched_split_count,
     "source_attribution": "Real OSM core road geometry (ODbL 1.0) + Vinish.dev 3D architectural cities, bridges, beaches, airport, parks & vehicles (CC BY 4.0) — Fictional Novara Mega-World",
     "world_size": WORLD_SIZE,
     "half_world": HALF_WORLD,

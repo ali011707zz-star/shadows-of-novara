@@ -50,9 +50,10 @@ static func build_intersections_and_furniture(
 	root: Node3D,
 	chunk_data: Dictionary,
 	vis_end: float,
-	detail_scale: float = 1.0
-) -> int:
+	detail_scale: float = 1.0,
+	profile: RoadVisibilityProfile = null) -> int:
 	_ensure_shared()
+	var vp: RoadVisibilityProfile = profile if profile != null else RoadVisibilityProfile.for_preset("medium", vis_end)
 	var created: int = 0
 	var inters: Array = chunk_data.get("intersections", []) as Array
 	var props: Array = chunk_data.get("props", []) as Array
@@ -100,9 +101,9 @@ static func build_intersections_and_furniture(
 		manhole_xfs.append(Transform3D(Basis().scaled(Vector3(0.68, 0.02, 0.44)), Vector3(ix + half_r - 0.55, 0.050, iz + off + 1.2)))
 
 	if not stripe_xfs.is_empty():
-		created += _add_mm(root, "IntersectionMarkings", _unit_box, stripe_xfs, _paint_white_mat, minf(vis_end * 0.65, 220.0))
+		created += _add_mm(root, "IntersectionMarkings", _unit_box, stripe_xfs, _paint_white_mat, vp.road_markings_end, vp.road_markings_margin)
 	if not manhole_xfs.is_empty():
-		created += _add_mm(root, "RoadManholes", _unit_cyl, manhole_xfs, _manhole_mat, 120.0)
+		created += _add_mm(root, "RoadManholes", _unit_cyl, manhole_xfs, _manhole_mat, vp.road_manholes_end, 18.0)
 
 	# 2. Real 3D PBR Traffic Lights & Hydrants at Major Intersections (strictly capped for mobile FPS!)
 	var max_inters: int = clampi(int(round(4.0 * detail_scale)), 1, 5)
@@ -111,12 +112,12 @@ static func build_intersections_and_furniture(
 		var ix: float = float(it[0])
 		var iz: float = float(it[1])
 		var half_r: float = clampf(float(it[2]), 10.0, 22.0) * 0.5 + 1.1
-		if _spawn_prop(root, PROPS_DIR + "traffic_light.glb", Vector3(ix - half_r, 0.11, iz + half_r), 0.0, 1.0, 145.0):
+		if _spawn_prop(root, PROPS_DIR + "traffic_light.glb", Vector3(ix - half_r, 0.11, iz + half_r), 0.0, 1.0, vp.prop_large_end):
 			created += 1
-		if _spawn_prop(root, PROPS_DIR + "traffic_light.glb", Vector3(ix + half_r, 0.11, iz - half_r), 180.0, 1.0, 145.0):
+		if _spawn_prop(root, PROPS_DIR + "traffic_light.glb", Vector3(ix + half_r, 0.11, iz - half_r), 180.0, 1.0, vp.prop_large_end):
 			created += 1
 		if detail_scale >= 0.8 and i % 2 == 0:
-			if _spawn_prop(root, PROPS_DIR + "hydrant.glb", Vector3(ix + half_r + 0.6, 0.11, iz + half_r + 1.5), 0.0, 1.0, 95.0):
+			if _spawn_prop(root, PROPS_DIR + "hydrant.glb", Vector3(ix + half_r + 0.6, 0.11, iz + half_r + 1.5), 0.0, 1.0, vp.prop_small_end):
 				created += 1
 
 	# 3. Real 3D PBR Street Lamps, Bus Shelters, Planters, Benches & Real 3D Trees (ZERO primitive spheres/cylinders!)
@@ -134,21 +135,21 @@ static func build_intersections_and_furniture(
 		var pz: float = float(p[2])
 		var v: float = float(p[3])
 		if kind == "lamp":
-			if _spawn_prop(root, PROPS_DIR + "lamp_street.glb", Vector3(px, 0.11, pz), rad_to_deg(v), 1.0, 150.0):
+			if _spawn_prop(root, PROPS_DIR + "lamp_street.glb", Vector3(px, 0.11, pz), rad_to_deg(v), 1.0, vp.prop_large_end):
 				created += 1
 				spawned += 1
 		elif kind == "tree":
 			var is_coastal: bool = pz > 520.0 or pz < -1020.0
 			var tpath: String = tree_choices[2] if is_coastal else tree_choices[idx % 2]
 			var tsc: float = clampf(v, 0.90, 1.35)
-			if _spawn_prop(root, tpath, Vector3(px, 0.10, pz), float((idx * 53) % 360), tsc, 200.0):
+			if _spawn_prop(root, tpath, Vector3(px, 0.10, pz), float((idx * 53) % 360), tsc, vp.tree_end):
 				created += 1
 				spawned += 1
 		elif kind == "bus_stop":
-			if _spawn_prop(root, PROPS_DIR + "bus_shelter.glb", Vector3(px, 0.11, pz), rad_to_deg(v), 1.0, 145.0):
+			if _spawn_prop(root, PROPS_DIR + "bus_shelter.glb", Vector3(px, 0.11, pz), rad_to_deg(v), 1.0, vp.prop_large_end):
 				created += 1
 				spawned += 1
-			if detail_scale >= 0.8 and _spawn_prop(root, PROPS_DIR + "bench_park.glb", Vector3(px + 2.8, 0.11, pz), rad_to_deg(v), 1.0, 110.0):
+			if detail_scale >= 0.8 and _spawn_prop(root, PROPS_DIR + "bench_park.glb", Vector3(px + 2.8, 0.11, pz), rad_to_deg(v), 1.0, vp.prop_small_end):
 				created += 1
 				spawned += 1
 	return created
@@ -176,7 +177,7 @@ static func _spawn_prop(root: Node3D, path: String, pos: Vector3, yaw_deg: float
 	root.add_child(inst)
 	return true
 
-static func _add_mm(root: Node3D, nm: String, mesh: Mesh, xfs: Array[Transform3D], mat: Material, vis_end: float) -> int:
+static func _add_mm(root: Node3D, nm: String, mesh: Mesh, xfs: Array[Transform3D], mat: Material, vis_end: float, margin: float = 22.0) -> int:
 	var mm: MultiMesh = MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
@@ -189,5 +190,7 @@ static func _add_mm(root: Node3D, nm: String, mesh: Mesh, xfs: Array[Transform3D
 	mmi.material_override = mat
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mmi.visibility_range_end = vis_end
+	mmi.visibility_range_end_margin = margin
+	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 	root.add_child(mmi)
 	return 1

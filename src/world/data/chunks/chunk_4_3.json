@@ -1,1 +1,1 @@
-{"cx":4,"cz":3,"min_x":-1024.0,"min_z":-1280.0,"roads":[[-920.0,-1260.0,-1011.4,-1260.0,14.0,"secondary"]],"buildings":[],"parks":[],"water":[],"props":[],"parked_slots":[],"ped_loops":[],"landmarks_3d":[],"ramps":[],"intersections":[]}
+{"cx":4,"cz":3,"min_x":-1024.0,"min_z":-1280.0,"roads":[[-1011.4,-1260.0,-1025.6,-1260.0,14.0,"secondary"],[-920.0,-1281.6,-920.0,-1260.0,14.0,"secondary"],[-920.0,-1260.0,-1011.4,-1260.0,14.0,"secondary"]],"buildings":[],"parks":[],"water":[],"props":[],"parked_slots":[],"ped_loops":[],"landmarks_3d":[],"ramps":[],"intersections":[]}
