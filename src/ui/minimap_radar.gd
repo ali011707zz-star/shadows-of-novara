@@ -1,17 +1,19 @@
 class_name MinimapRadar
 extends Control
-## Mathematically exact rotating circular GTA-style GPS Minimap for the 720m x 720m City of Novara.
-## Uses exact 2D dot-product basis projection (Camera-aligned UP = straight ahead of screen,
-## player arrow rotated to exact true character/vehicle heading relative to camera).
-## Tapping anywhere on the minimap opens the Full-Screen Interactive City Map!
+## Mathematically exact rotating circular GTA-style GPS Minimap for the 2x2 km City of Novara.
+## Reads the persistent city_manifest.json road & water graph directly so navigation and radar
+## remain 100% accurate across all 2,048m x 2,048m even while distant chunks are unloaded!
 
 const RADAR_RADIUS: float = 64.0
-const WORLD_RANGE_M: float = 128.0
+const WORLD_RANGE_M: float = 175.0
 const GARAGE_POS: Vector3 = Vector3(0.0, 0.0, -21.0)
-const ROAD_AXES: Array[float] = [-280.0, -170.0, -70.0, 0.0, 70.0, 170.0, 280.0]
+const MANIFEST_PATH: String = "res://src/world/data/city_manifest.json"
 
 var _traffic_manager: Node3D = null
 var _pedestrian_manager: Node3D = null
+var _map_roads: Array = []
+var _map_parks: Array = []
+var _map_water: Array = []
 var _mission_target: Vector3 = Vector3.ZERO
 var _has_mission_target: bool = false
 var _custom_waypoint: Vector3 = Vector3.ZERO
@@ -24,6 +26,7 @@ func _ready() -> void:
 	custom_minimum_size = Vector2(RADAR_RADIUS * 2.0 + 10.0, RADAR_RADIUS * 2.0 + 10.0)
 	size = custom_minimum_size
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	_load_manifest()
 	if not EventBus.mission_updated.is_connected(_on_mission_updated):
 		EventBus.mission_updated.connect(_on_mission_updated)
 	if not EventBus.wanted_level_changed.is_connected(_on_wanted_changed):
@@ -32,6 +35,16 @@ func _ready() -> void:
 		EventBus.custom_waypoint_set.connect(_on_custom_waypoint_set)
 	if not EventBus.custom_waypoint_cleared.is_connected(_on_custom_waypoint_cleared):
 		EventBus.custom_waypoint_cleared.connect(_on_custom_waypoint_cleared)
+
+func _load_manifest() -> void:
+	if not FileAccess.file_exists(MANIFEST_PATH):
+		return
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(MANIFEST_PATH))
+	if parsed is Dictionary:
+		var d: Dictionary = parsed as Dictionary
+		_map_roads = d.get("map_roads", []) as Array
+		_map_parks = d.get("map_parks", []) as Array
+		_map_water = d.get("map_water", []) as Array
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
@@ -67,7 +80,7 @@ func _on_custom_waypoint_cleared() -> void:
 func _process(delta: float) -> void:
 	_pulse += delta * 5.0
 	_redraw_accum += delta
-	if _redraw_accum >= 0.04: # 25Hz silky radar
+	if _redraw_accum >= 0.04:
 		_redraw_accum = 0.0
 		queue_redraw()
 
@@ -82,7 +95,6 @@ static func project_world_to_radar(world_pos: Vector3, origin: Vector3, cam_fwd_
 func _get_pose_basis() -> Dictionary:
 	var actor: Node3D = GameManager.active_vehicle if GameManager.is_driving() else GameManager.active_player
 	var origin: Vector3 = actor.global_position if (actor != null and is_instance_valid(actor)) else Vector3.ZERO
-	# Actor's true facing vector in XZ (for the player arrow!).
 	var actor_fwd_3d: Vector3 = Vector3.FORWARD
 	if actor != null and is_instance_valid(actor):
 		if GameManager.is_driving():
@@ -93,12 +105,11 @@ func _get_pose_basis() -> Dictionary:
 	var actor_fwd_2d: Vector2 = Vector2(actor_fwd_3d.x, actor_fwd_3d.z)
 	actor_fwd_2d = actor_fwd_2d.normalized() if actor_fwd_2d.length_squared() > 0.0001 else Vector2(0.0, -1.0)
 
-	# Active 3D camera horizontal forward vector (UP on radar = straight ahead of your screen!).
+	var cam: Camera3D = get_viewport().get_camera_3d() if get_viewport() != null else null
 	var cam_fwd_2d: Vector2 = actor_fwd_2d
-	var cam: Camera3D = get_viewport().get_camera_3d()
-	if cam != null:
-		var cf: Vector3 = -cam.global_transform.basis.z
-		var cf2: Vector2 = Vector2(cf.x, cf.z)
+	if cam != null and is_instance_valid(cam):
+		var cf3: Vector3 = -cam.global_transform.basis.z
+		var cf2: Vector2 = Vector2(cf3.x, cf3.z)
 		if cf2.length_squared() > 0.0001:
 			cam_fwd_2d = cf2.normalized()
 	return {"origin": origin, "cam_fwd": cam_fwd_2d, "actor_fwd": actor_fwd_2d}
@@ -112,121 +123,101 @@ func _draw() -> void:
 	var cam_fwd: Vector2 = pose["cam_fwd"] as Vector2
 	var actor_fwd: Vector2 = pose["actor_fwd"] as Vector2
 	var cam_right: Vector2 = Vector2(-cam_fwd.y, cam_fwd.x)
-
-	# Calm deep slate radar disc background
-	draw_circle(center, r, Color(0.06, 0.08, 0.12, 0.84))
-
-	# Draw iconic district color patches (Central Park green, Seafront blue, Stadium pitch)
-	_draw_world_rect(Vector3(120.0, 0.0, 0.0), Vector2(72.0, 112.0), origin, cam_fwd, center, px_scale, r - 3.0, Color(0.15, 0.44, 0.25, 0.42))
-	_draw_world_rect(Vector3(0.0, 0.0, 326.0), Vector2(680.0, 68.0), origin, cam_fwd, center, px_scale, r - 3.0, Color(0.10, 0.42, 0.62, 0.55))
-	_draw_world_rect(Vector3(-225.0, 0.0, -225.0), Vector2(62.0, 44.0), origin, cam_fwd, center, px_scale, r - 3.0, Color(0.16, 0.48, 0.26, 0.45))
-
-	# Draw exact 720m city road network (respecting the Salim's Garage gap on x=0!)
-	var road_col: Color = Color(0.54, 0.60, 0.68, 0.72)
-	var ring_col: Color = Color(0.68, 0.74, 0.82, 0.85)
-	for ax: float in ROAD_AXES:
-		var is_ring: bool = absf(ax) >= 165.0
-		var col: Color = ring_col if is_ring else road_col
-		var lw: float = 3.2 if is_ring else 2.4
-		if absf(ax) < 1.0:
-			# Split Central Grand Avenue cleanly at Salim's Garage (-70..-18 is buildings/garage)
-			var s1a: Vector2 = project_world_to_radar(Vector3(0.0, 0.0, -284.0), origin, cam_fwd, center, px_scale)
-			var s1b: Vector2 = project_world_to_radar(Vector3(0.0, 0.0, -70.0), origin, cam_fwd, center, px_scale)
-			_draw_clipped_line(s1a, s1b, center, r - 3.0, col, lw)
-			var s2a: Vector2 = project_world_to_radar(Vector3(0.0, 0.0, -16.0), origin, cam_fwd, center, px_scale)
-			var s2b: Vector2 = project_world_to_radar(Vector3(0.0, 0.0, 284.0), origin, cam_fwd, center, px_scale)
-			_draw_clipped_line(s2a, s2b, center, r - 3.0, col, lw)
-		else:
-			var p1: Vector2 = project_world_to_radar(Vector3(ax, 0.0, -284.0), origin, cam_fwd, center, px_scale)
-			var p2: Vector2 = project_world_to_radar(Vector3(ax, 0.0, 284.0), origin, cam_fwd, center, px_scale)
-			_draw_clipped_line(p1, p2, center, r - 3.0, col, lw)
-	for az: float in ROAD_AXES:
-		var is_ring: bool = absf(az) >= 165.0
-		var p1: Vector2 = project_world_to_radar(Vector3(-284.0, 0.0, az), origin, cam_fwd, center, px_scale)
-		var p2: Vector2 = project_world_to_radar(Vector3(284.0, 0.0, az), origin, cam_fwd, center, px_scale)
-		_draw_clipped_line(p1, p2, center, r - 3.0, ring_col if is_ring else road_col, 3.2 if is_ring else 2.4)
-
-	# Salim's Garage emerald marker
-	var gar_pt: Vector2 = project_world_to_radar(GARAGE_POS, origin, cam_fwd, center, px_scale)
-	if gar_pt.distance_to(center) <= r - 6.0:
-		draw_circle(gar_pt, 4.2, Color(0.24, 0.90, 0.56, 0.95))
-		draw_arc(gar_pt, 6.2, 0.0, TAU, 16, Color(0.24, 0.90, 0.56, 0.55), 1.4)
-
-	# Pedestrians
-	if _pedestrian_manager != null and _pedestrian_manager.has_method("get_pedestrian_positions"):
-		var peds: PackedVector3Array = _pedestrian_manager.call("get_pedestrian_positions") as PackedVector3Array
-		for pp: Vector3 in peds:
-			var pt: Vector2 = project_world_to_radar(pp, origin, cam_fwd, center, px_scale)
-			if pt.distance_to(center) <= r - 5.0:
-				draw_circle(pt, 1.9, Color(0.88, 0.92, 0.98, 0.55))
-
-	# Live Vehicles & Flashing Red/Blue Police Cruisers
 	var siren_red: bool = fmod(_pulse, 2.0) < 1.0
+
+	draw_circle(center, r, Color(0.08, 0.11, 0.15, 0.88))
+
+	# Draw nearby real Berlin-derived parks & waterways
+	var range_pad: float = WORLD_RANGE_M + 80.0
+	for p_var: Variant in _map_parks:
+		var p: Array = p_var as Array
+		if absf(float(p[0]) - origin.x) < range_pad and absf(float(p[1]) - origin.z) < range_pad:
+			_draw_world_rect(Vector3(float(p[0]), 0.0, float(p[1])), Vector2(float(p[2]), float(p[3])), origin, cam_fwd, center, px_scale, r - 4.0, Color(0.15, 0.38, 0.22, 0.55))
+
+	for w_var: Variant in _map_water:
+		var w: Array = w_var as Array
+		var x1: float = float(w[0])
+		var z1: float = float(w[1])
+		var x2: float = float(w[2])
+		var z2: float = float(w[3])
+		if absf(x1 - origin.x) < range_pad and absf(z1 - origin.z) < range_pad:
+			var a: Vector2 = project_world_to_radar(Vector3(x1, 0.0, z1), origin, cam_fwd, center, px_scale)
+			var b: Vector2 = project_world_to_radar(Vector3(x2, 0.0, z2), origin, cam_fwd, center, px_scale)
+			_draw_clipped_line(a, b, center, r - 4.0, Color(0.14, 0.48, 0.68, 0.72), 6.0)
+
+	# Draw nearby 2x2 km Novara road polylines
+	for r_var: Variant in _map_roads:
+		var rd: Array = r_var as Array
+		var x1: float = float(rd[0])
+		var z1: float = float(rd[1])
+		var x2: float = float(rd[2])
+		var z2: float = float(rd[3])
+		if maxf(absf(0.5 * (x1 + x2) - origin.x), absf(0.5 * (z1 + z2) - origin.z)) > range_pad:
+			continue
+		var a: Vector2 = project_world_to_radar(Vector3(x1, 0.0, z1), origin, cam_fwd, center, px_scale)
+		var b: Vector2 = project_world_to_radar(Vector3(x2, 0.0, z2), origin, cam_fwd, center, px_scale)
+		var rkind: String = String(rd[5])
+		var lw: float = 3.2 if (rkind == "highway" or rkind == "primary") else 1.8
+		var rcol: Color = Color(0.52, 0.58, 0.66, 0.85) if lw > 2.5 else Color(0.36, 0.42, 0.50, 0.70)
+		_draw_clipped_line(a, b, center, r - 4.0, rcol, lw)
+
+	# Salim's Garage Green Hub Marker
+	var g_pt: Vector2 = project_world_to_radar(GARAGE_POS, origin, cam_fwd, center, px_scale)
+	if g_pt.distance_to(center) <= r - 7.0:
+		draw_circle(g_pt, 4.2, Color(0.24, 0.92, 0.56, 0.96))
+
+	# Live Vehicles
 	if _traffic_manager != null and _traffic_manager.has_method("get_vehicle_blips"):
 		var blips: Array = _traffic_manager.call("get_vehicle_blips") as Array
-		for b: Variant in blips:
-			var bd: Dictionary = b as Dictionary
-			if bool(bd.get("is_driven", false)):
+		for b_var: Variant in blips:
+			var bd: Dictionary = b_var as Dictionary
+			if bool(bd.get("driven", false)):
 				continue
 			var vp: Vector2 = project_world_to_radar(bd["pos"] as Vector3, origin, cam_fwd, center, px_scale)
-			if vp.distance_to(center) > r - 5.0:
+			if vp.distance_to(center) > r - 6.0:
 				continue
 			var arch: String = String(bd.get("archetype", "hatch"))
-			var pursuing: bool = bool(bd.get("is_pursuing", false))
-			if arch == "police":
-				var pcol: Color = Color(1.0, 0.24, 0.24) if siren_red else Color(0.24, 0.62, 1.0)
-				draw_circle(vp, 4.2 if pursuing else 3.2, pcol)
-				if pursuing:
-					draw_arc(vp, 6.8, 0.0, TAU, 16, Color(pcol.r, pcol.g, pcol.b, 0.55), 1.6)
-			else:
-				draw_circle(vp, 2.5, Color(0.74, 0.85, 0.98, 0.85))
+			var col: Color = Color(0.28, 0.66, 1.0) if arch == "police" else Color(0.84, 0.88, 0.94, 0.78)
+			draw_circle(vp, 3.0 if arch == "police" else 2.2, col)
 
-	# Golden Mission Objective Pin (clamped to radar edge when distant)
+	# Mission Objective (Gold) & Custom Waypoint (Cyan)
 	if _has_mission_target:
 		var mp: Vector2 = project_world_to_radar(_mission_target, origin, cam_fwd, center, px_scale)
-		var clamped_mp: Vector2 = center + (mp - center).limit_length(r - 6.0)
-		draw_circle(clamped_mp, 4.3, Color(1.0, 0.82, 0.20, 0.96))
-		draw_arc(clamped_mp, 5.8 + sin(_pulse) * 1.5, 0.0, TAU, 18, Color(1.0, 0.88, 0.36, 0.72), 1.6)
+		var clamped_m: Vector2 = center + (mp - center).limit_length(r - 7.0)
+		draw_circle(clamped_m, 4.6, Color(1.0, 0.82, 0.18, 0.98))
+		draw_arc(clamped_m, 7.0 + sin(_pulse) * 1.4, 0.0, TAU, 16, Color(1.0, 0.88, 0.32, 0.75), 1.5, true)
 
-	# Cyan Custom GPS Waypoint Pin + GPS Guide Line!
 	if _has_custom_waypoint:
 		var wp: Vector2 = project_world_to_radar(_custom_waypoint, origin, cam_fwd, center, px_scale)
-		var clamped_wp: Vector2 = center + (wp - center).limit_length(r - 6.0)
-		draw_line(center, clamped_wp, Color(0.20, 0.90, 1.0, 0.55), 2.0, true)
-		draw_circle(clamped_wp, 4.6, Color(0.18, 0.92, 1.0, 0.98))
-		draw_arc(clamped_wp, 6.4 + cos(_pulse) * 1.6, 0.0, TAU, 18, Color(0.30, 0.96, 1.0, 0.78), 1.6)
+		var clamped_w: Vector2 = center + (wp - center).limit_length(r - 7.0)
+		draw_line(center, clamped_w, Color(0.22, 0.92, 1.0, 0.55), 1.8, true)
+		draw_circle(clamped_w, 4.6, Color(0.22, 0.94, 1.0, 0.98))
 
-	# Exact Player/Vehicle Directional Arrow rotated to actor's true facing relative to camera!
+	# Exact Player Heading Arrow relative to Camera!
 	var rel_x: float = actor_fwd.dot(cam_right)
 	var rel_y: float = -actor_fwd.dot(cam_fwd)
-	var arrow_angle: float = atan2(rel_x, -rel_y)
-	var ca: float = cos(arrow_angle)
-	var sa: float = sin(arrow_angle)
-	var raw_tri: Array[Vector2] = [
-		Vector2(0.0, -8.5),
-		Vector2(5.6, 5.8),
-		Vector2(0.0, 2.6),
-		Vector2(-5.6, 5.8),
-	]
-	var tri: PackedVector2Array = PackedVector2Array()
-	for pt: Vector2 in raw_tri:
-		tri.append(center + Vector2(pt.x * ca - pt.y * sa, pt.x * sa + pt.y * ca))
-	draw_colored_polygon(tri, Color(0.98, 0.99, 1.0, 0.98))
-	draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[3], tri[0]]), Color(0.06, 0.10, 0.16, 0.90), 1.3, true)
+	var arrow_ang: float = atan2(rel_x, -rel_y)
+	var ca: float = cos(arrow_ang)
+	var sa: float = sin(arrow_ang)
+	var arrow: PackedVector2Array = PackedVector2Array()
+	for pt: Vector2 in [Vector2(0.0, -8.5), Vector2(5.8, 6.5), Vector2(0.0, 3.0), Vector2(-5.8, 6.5)]:
+		arrow.append(center + Vector2(pt.x * ca - pt.y * sa, pt.x * sa + pt.y * ca))
+	draw_colored_polygon(arrow, Color(1.0, 1.0, 1.0, 0.98))
+	draw_polyline(arrow, Color(0.06, 0.10, 0.16, 0.90), 1.3, true)
 
-	# Exact North (0, -1) compass indicator on outer ring!
+	# North Compass Indicator
 	var n_vec: Vector2 = Vector2(Vector2(0.0, -1.0).dot(cam_right), -Vector2(0.0, -1.0).dot(cam_fwd)).normalized()
 	var n_pt: Vector2 = center + n_vec * (r - 1.0)
 	draw_circle(n_pt, 5.6, Color(0.08, 0.12, 0.18, 0.96))
 	draw_circle(n_pt, 2.4, Color(0.96, 0.34, 0.30, 0.98))
 
-	# Outer rim bezel (flashes blue/red during Police Chase!)
+	# Outer Bezel
 	var rim_col: Color = Color(0.88, 0.93, 1.0, 0.45)
 	if _wanted_stars > 0:
 		rim_col = Color(1.0, 0.28, 0.28, 0.92) if siren_red else Color(0.24, 0.62, 1.0, 0.92)
 	draw_arc(center, r, 0.0, TAU, 52, rim_col, 2.4, true)
 
-	# Tiny expand-map affordance badge on bottom-right rim so player knows minimap is tappable!
+	# Expand-Map Badge
 	var exp_c: Vector2 = center + Vector2(r * 0.72, r * 0.72)
 	draw_circle(exp_c, 9.5, Color(0.08, 0.13, 0.20, 0.92))
 	draw_arc(exp_c, 9.5, 0.0, TAU, 18, Color(0.32, 0.84, 1.0, 0.75), 1.4, true)
@@ -246,9 +237,15 @@ func _draw_world_rect(w_center: Vector3, w_size: Vector2, origin: Vector3, cam_f
 		project_world_to_radar(Vector3(w_center.x + hx, 0.0, w_center.z + hz), origin, cam_fwd, center, px_scale),
 		project_world_to_radar(Vector3(w_center.x - hx, 0.0, w_center.z + hz), origin, cam_fwd, center, px_scale),
 	])
+	var inside_any: bool = false
 	for i: int in range(pts.size()):
+		if pts[i].distance_to(center) < max_r - 1.0:
+			inside_any = true
 		pts[i] = center + (pts[i] - center).limit_length(max_r)
-	draw_colored_polygon(pts, col)
+	if not inside_any:
+		return
+	if Geometry2D.triangulate_polygon(pts).size() >= 3:
+		draw_colored_polygon(pts, col)
 
 func _draw_clipped_line(a: Vector2, b: Vector2, c: Vector2, rad: float, col: Color, width: float) -> void:
 	var d: Vector2 = b - a

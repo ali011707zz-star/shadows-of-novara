@@ -29,6 +29,20 @@ func build(parent: Node3D) -> void:
 	_place_street_furniture()
 	_place_trees()
 
+
+## Builds only the central Salim's Garage Hero Hub & starter intersection plaza while
+## WorldStreamer dynamically streams all 64 (256m x 256m) Berlin-inspired Novara city chunks.
+func build_hub_only(parent: Node3D) -> void:
+	_root = parent
+	_init_materials()
+	# Central Salim's Garage plaza asphalt & clean cross boulevards inside [-52..+52]m
+	_add_box(Vector3(0.0, 0.02, 0.0), Vector3(16.0, 0.04, 112.0), _mats["asphalt"] as Material, 8.0, false)
+	_add_box(Vector3(0.0, 0.02, 0.0), Vector3(112.0, 0.04, 16.0), _mats["asphalt"] as Material, 8.0, false)
+	# Garage forecourt apron
+	_add_box(Vector3(0.0, 0.03, -12.0), Vector3(30.0, 0.04, 14.0), _mats["sidewalk"] as Material, 5.0, false)
+	_build_salim_garage()
+	_flush_batches()
+
 func get_material(key: String) -> Material:
 	return _mats.get(key) as Material
 

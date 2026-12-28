@@ -359,6 +359,91 @@ func _run_tests() -> void:
 		wmap.call("trigger_fast_travel")
 		await _step_physics(4)
 		_assert_true(not wmap.visible and Vector2(player.global_position.x, player.global_position.z - 276.0).length() < 12.0, "Fast Travel cleanly teleported player to Far South Marina Corniche (z=%.1f)" % player.global_position.z)
+
+	# 13. v0.12.0 2x2 km Berlin-Inspired City, WorldStreamer, 35 Licensed Vehicles, 9 Diverse Citizens & Mobile Quality HUD
+	var streamer: Node3D = arena.call("get_world_streamer") as Node3D
+	_assert_true(streamer != null, "WorldStreamer active inside TestArena")
+	_assert_true(ground_box != null and ground_box.size.x >= 2040.0 and ground_box.size.z >= 2040.0, "2x2 km (2048m) continuous world ground verified (%.0fm)" % ground_box.size.x)
+	if streamer != null:
+		var st0: Dictionary = streamer.call("get_streaming_stats") as Dictionary
+		var hlod: Node3D = streamer.call("get_hlod") as Node3D
+		_assert_true(int(st0.get("loaded_chunks", 0)) >= 5 and int(st0.get("loaded_chunks", 99)) < 64, "WorldStreamer loads active ring only, NOT all 64 chunks (%d/64)" % int(st0.get("loaded_chunks", 0)))
+		_assert_true(hlod != null and int(hlod.call("get_hlod_building_count")) >= 200, "CityHLOD distant skyline active (%d towers)" % (int(hlod.call("get_hlod_building_count")) if hlod != null else 0))
+
+		# Record parked vehicle state independently of chunk lifecycle, travel across 4 distant districts!
+		streamer.call("record_parked_vehicle_state", "test_slot_persist", Vector3(45.0, 0.1, -60.0), 1.25, "supercar", 0.62)
+		var travel_pts: Array[Vector3] = [
+			Vector3(0.0, 0.2, -520.0),
+			Vector3(560.0, 0.2, -520.0),
+			Vector3(560.0, 0.2, 560.0),
+			Vector3(-560.0, 0.2, 560.0),
+		]
+		var max_loaded_seen: int = 0
+		var max_frame_nodes: int = 0
+		for tp: Vector3 in travel_pts:
+			player.global_position = tp
+			await _step_physics(24)
+			var cc: Vector2i = streamer.call("get_current_chunk") as Vector2i
+			_assert_true(bool(streamer.call("is_chunk_loaded", cc.x, cc.y)), "Player's current chunk (%d,%d) is ALWAYS loaded" % [cc.x, cc.y])
+			var st_now: Dictionary = streamer.call("get_streaming_stats") as Dictionary
+			max_loaded_seen = maxi(max_loaded_seen, int(st_now.get("loaded_chunks", 0)))
+			max_frame_nodes = maxi(max_frame_nodes, int(st_now.get("last_frame_nodes", 0)))
+
+		var st_after: Dictionary = streamer.call("get_streaming_stats") as Dictionary
+		_assert_true(int(st_after.get("total_unloads", 0)) > 0, "Distant chunks behind player cleanly unloaded (unloads=%d)" % int(st_after.get("total_unloads", 0)))
+		_assert_true(int(st_after.get("duplicate_load_attempts", 99)) == 0, "Zero duplicate chunk load attempts")
+		_assert_true(max_loaded_seen <= 32, "Loaded chunks stayed strictly bounded across 2x2 km travel (max=%d/64)" % max_loaded_seen)
+		_assert_true(max_frame_nodes <= 50, "Main-thread chunk instantiation respected <= 50 nodes/frame budget (max=%d)" % max_frame_nodes)
+
+		# Verify persisted parked vehicle state survived unload/reload!
+		var saved_v: Dictionary = streamer.call("get_parked_vehicle_state", "test_slot_persist") as Dictionary
+		_assert_true(not saved_v.is_empty() and String(saved_v.get("archetype", "")) == "supercar" and absf(float(saved_v.get("health", 0.0)) - 0.62) < 0.01, "Parked vehicle state persisted independently of chunk unload/reload")
+
+		# Verify continuous road/ground collision across chunk boundaries (zero fall-through seams!)
+		var space_st: PhysicsDirectSpaceState3D = arena.get_world_3d().direct_space_state
+		var seam_ok: bool = true
+		for seam_pt: Vector3 in [Vector3(0.0, 0.0, -256.0), Vector3(0.0, 0.0, 256.0), Vector3(256.0, 0.0, 0.0), Vector3(-256.0, 0.0, 0.0)]:
+			var rq: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(seam_pt + Vector3(0.0, 20.0, 0.0), seam_pt + Vector3(0.0, -5.0, 0.0), 1)
+			var rhit: Dictionary = space_st.intersect_ray(rq)
+			if rhit.is_empty():
+				seam_ok = false
+		_assert_true(seam_ok, "Zero ground/road collision gaps across 256m chunk seams")
+
+		# Fast Travel chunk-preload guarantee: jump to far North-East Parkland -> chunk MUST already be loaded!
+		if wmap != null:
+			wmap.call("select_world_point", Vector3(260.0, 0.2, -460.0))
+			wmap.call("trigger_fast_travel")
+			await _step_physics(4)
+			var dest_c: Vector2i = streamer.call("world_to_chunk", player.global_position) as Vector2i
+			_assert_true(bool(streamer.call("is_chunk_loaded", dest_c.x, dest_c.y)), "Fast Travel preloaded destination chunk (%d,%d) BEFORE teleport" % [dest_c.x, dest_c.y])
+
+	# Verify 35 licensed CC BY 4.0 vehicles & ZERO unlicensed novara_hatch references!
+	var vcat_script: Script = load("res://src/vehicles/vehicle_catalog.gd") as Script
+	var v_count: int = int(vcat_script.call("get_archetype_count"))
+	_assert_true(v_count >= 35, "VehicleCatalog hosts >= 35 distinct verified CC BY 4.0 vehicles (actual=%d)" % v_count)
+	var hatch_path: String = String((vcat_script.get("MODEL_PATHS") as Dictionary).get("hatch", ""))
+	_assert_true("novara_hatch" not in hatch_path and "vinish_vehicles" in hatch_path, "Starter vehicle replaced unlicensed novara_hatch with verified CC BY 4.0 GLB (%s)" % hatch_path)
+
+	# Verify all 9 diverse animated citizen models (Rocketbox + 8 Vinish people)
+	# reuse ped_mgr
+	var ped_types: PackedStringArray = ped_mgr.call("get_distinct_character_types") as PackedStringArray if ped_mgr != null else PackedStringArray()
+	_assert_true(ped_types.size() >= 9, "All 9 distinct animated citizen archetypes active (Rocketbox + 8 Vinish people, actual=%d)" % ped_types.size())
+
+	# Verify Graphics Quality Presets (Low / Medium / High) & Toggleable Debug Performance HUD
+	var gfx: Node = arena.call("get_graphics_settings") as Node
+	var dbg_hud: Control = ow_hud.get_node_or_null("DebugPerfHUD") as Control if ow_hud != null else null
+	_assert_true(gfx != null and dbg_hud != null, "GraphicsSettings & toggleable DebugPerfHUD present")
+	if gfx != null and dbg_hud != null:
+		_assert_true(not dbg_hud.visible, "DebugPerfHUD hidden by default during normal gameplay")
+		dbg_hud.call("toggle_overlay")
+		_assert_true(dbg_hud.visible, "DebugPerfHUD toggles cleanly on demand")
+		gfx.call("apply_preset", "low")
+		_assert_true(String(gfx.call("get_current_preset")) == "low" and int(streamer.get("load_radius_chunks")) == 1, "Low preset tightens WorldStreamer radius & shadows")
+		gfx.call("apply_preset", "high")
+		_assert_true(String(gfx.call("get_current_preset")) == "high" and int(streamer.get("load_radius_chunks")) == 3, "High preset expands WorldStreamer radius & shadows")
+		gfx.call("apply_preset", "medium")
+		dbg_hud.call("toggle_overlay")
+
 	_finish()
 
 
@@ -493,7 +578,7 @@ func _bone_rot_range(anim: Animation, bone_name: String) -> float:
 
 func _finish() -> void:
 	if _failures.is_empty():
-		print("=== ALL v0.11.0 SMOKE TESTS PASSED ===")
+		print("=== ALL v0.12.0 SMOKE TESTS PASSED ===")
 		quit(0)
 	else:
 		print("=== SMOKE TESTS FAILED (%d) ===" % _failures.size())

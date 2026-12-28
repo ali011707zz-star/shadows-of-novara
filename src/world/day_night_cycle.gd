@@ -11,9 +11,11 @@ var _is_night: bool = false
 var _sun: DirectionalLight3D = null
 var _world_env: WorldEnvironment = null
 var _window_lit_mat: StandardMaterial3D = null
+var _streamer: Node3D = null
 var _emit_accum: float = 0.0
 
-func setup(sun: DirectionalLight3D, world_env: WorldEnvironment, window_lit_mat: StandardMaterial3D, start_hour: float = 15.5) -> void:
+func setup(sun: DirectionalLight3D, world_env: WorldEnvironment, window_lit_mat: StandardMaterial3D, start_hour: float = 15.5, streamer: Node3D = null) -> void:
+	_streamer = streamer
 	_sun = sun
 	_world_env = world_env
 	_window_lit_mat = window_lit_mat
@@ -85,6 +87,8 @@ func _apply_lighting(force_emit: bool) -> void:
 
 	if _window_lit_mat != null:
 		_window_lit_mat.emission_energy_multiplier = lerpf(2.8, 0.55, day_factor)
+	if _streamer != null and _streamer.has_method("set_night_emission"):
+		_streamer.call("set_night_emission", lerpf(1.35, 0.08, day_factor))
 
 	if force_emit or night_changed:
 		EventBus.time_of_day_changed.emit(_hour, _is_night)

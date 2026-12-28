@@ -23,10 +23,16 @@ const VISUAL_MAX_PITCH_DEG: float = 1.8
 
 var _rays: Array[RayCast3D] = []
 var _model_wheels: Array[Node3D] = []
-var _wheel_spin_axis: String = "z"
+var _extra_wheels: Array[Node3D] = []
+var _wheel_spin_axis: String = "x"
+var _door_swing_sign: float = 1.0
 var _door_fl: Node3D = null
 var _door_fr: Node3D = null
 var _steer_wheel: Node3D = null
+var _lowpoly_lod: Node3D = null
+var _using_lowpoly_lod: bool = false
+var _lod_check_timer: float = 0.0
+var _pending_health_ratio: float = -1.0
 var _taillight_mats: Array[StandardMaterial3D] = []
 var _headlight_mats: Array[StandardMaterial3D] = []
 var _police_red_mat: StandardMaterial3D = null
@@ -88,7 +94,9 @@ func _ready() -> void:
 	_door_fr = vis["door_fr"] as Node3D
 	_steer_wheel = vis["steer_wheel"] as Node3D
 	_model_wheels = vis["model_wheels"] as Array[Node3D]
+	_extra_wheels = vis.get("extra_wheels", []) as Array[Node3D]
 	_wheel_spin_axis = String(vis["wheel_spin_axis"])
+	_door_swing_sign = float(vis.get("door_swing_sign", 1.0))
 	_taillight_mats = vis["taillight_mats"] as Array[StandardMaterial3D]
 	_headlight_mats = vis["headlight_mats"] as Array[StandardMaterial3D]
 	_police_red_mat = vis["police_red_mat"] as StandardMaterial3D
@@ -96,6 +104,8 @@ func _ready() -> void:
 	_damage = VehicleDamage.new()
 	_damage.name = "VehicleDamage"
 	add_child(_damage)
+	if _pending_health_ratio >= 0.0 and _damage.has_method("set_health_ratio"):
+		_damage.call("set_health_ratio", _pending_health_ratio)
 	if not EventBus.time_of_day_changed.is_connected(_on_time_of_day_changed):
 		EventBus.time_of_day_changed.connect(_on_time_of_day_changed)
 	if interactable != null:
@@ -211,9 +221,10 @@ func _physics_process(delta: float) -> void:
 	_door_fl_cur = move_toward(_door_fl_cur, _door_fl_target, 4.6 * delta)
 	_door_fr_cur = move_toward(_door_fr_cur, _door_fr_target, 4.6 * delta)
 	if _door_fl != null:
-		_door_fl.rotation.y = -_door_fl_cur * MAX_DOOR_ANGLE_RAD
+		_door_fl.rotation.y = _door_swing_sign * _door_fl_cur * MAX_DOOR_ANGLE_RAD
 	if _door_fr != null:
-		_door_fr.rotation.y = _door_fr_cur * MAX_DOOR_ANGLE_RAD
+		_door_fr.rotation.y = -_door_swing_sign * _door_fr_cur * MAX_DOOR_ANGLE_RAD
+	_update_distance_lod(delta)
 
 	var raw_throttle: float = 0.0
 	var raw_steer: float = 0.0
@@ -320,11 +331,11 @@ func _physics_process(delta: float) -> void:
 				else:
 					wm.rotation.z = -_wheel_spin
 
+	for ew: Node3D in _extra_wheels:
+		if is_instance_valid(ew):
+			ew.rotation.x = _wheel_spin
 	if _steer_wheel != null:
-		if archetype == "hatch":
-			_steer_wheel.rotation.x = -_steer_angle * 2.5
-		else:
-			_steer_wheel.rotation.z = _steer_angle * 2.5
+		_steer_wheel.rotation.z = _steer_angle * 2.5
 
 	var lat_g: float = clampf(total_lat_force / maxf(mass * 9.81, 1.0), -1.0, 1.0)
 	var long_g: float = clampf(total_long_force / maxf(mass * 9.81, 1.0), -1.0, 1.0)
@@ -557,3 +568,46 @@ func _on_interacted(actor: Node3D) -> void:
 		actor.call("start_vehicle_entry", self)
 	else:
 		enter_vehicle(actor)
+
+
+func get_health_ratio() -> float:
+	if _damage != null:
+		return _damage.get_health_ratio()
+	return 1.0
+
+func set_health_ratio(ratio: float) -> void:
+	_pending_health_ratio = clampf(ratio, 0.05, 1.0)
+	if _damage != null and _damage.has_method("set_health_ratio"):
+		_damage.call("set_health_ratio", _pending_health_ratio)
+
+func _update_distance_lod(delta: float) -> void:
+	if _is_driven:
+		if _using_lowpoly_lod:
+			_set_lowpoly_lod_active(false)
+		return
+	_lod_check_timer += delta
+	if _lod_check_timer < 0.30:
+		return
+	_lod_check_timer = 0.0
+	var viewer: Node3D = GameManager.active_vehicle if GameManager.is_driving() else GameManager.active_player
+	if viewer == null or not is_instance_valid(viewer):
+		return
+	var dsq: float = global_position.distance_squared_to(viewer.global_position)
+	if not _using_lowpoly_lod and dsq > 95.0 * 95.0:
+		_set_lowpoly_lod_active(true)
+	elif _using_lowpoly_lod and dsq < 82.0 * 82.0:
+		_set_lowpoly_lod_active(false)
+
+func _set_lowpoly_lod_active(use_lp: bool) -> void:
+	if use_lp and _lowpoly_lod == null:
+		_lowpoly_lod = HatchVisuals.instantiate_lowpoly_lod(archetype)
+		if _lowpoly_lod != null:
+			add_child(_lowpoly_lod)
+	if _lowpoly_lod == null:
+		return
+	_using_lowpoly_lod = use_lp
+	_lowpoly_lod.visible = use_lp
+	if car_model != null and is_instance_valid(car_model):
+		car_model.visible = not use_lp
+	if wheel_visuals_root != null and is_instance_valid(wheel_visuals_root):
+		wheel_visuals_root.visible = not use_lp

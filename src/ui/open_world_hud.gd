@@ -7,6 +7,8 @@ const ARABIC_FONT: FontFile = preload("res://src/assets/fonts/IBMPlexSansArabic-
 
 var minimap: MinimapRadar = null
 var world_map: WorldMapOverlay = null
+var debug_perf_hud: DebugPerfHUD = null
+var _perf_toggle_btn: Button = null
 var _cash_label: Label = null
 var _clock_btn: Button = null
 var _wanted_label: Label = null
@@ -34,7 +36,9 @@ func _ready() -> void:
 	_build_ui()
 	_connect_signals()
 
-func bind_world_sources(traffic_mgr: Node3D, ped_mgr: Node3D, initial_cash: int) -> void:
+func bind_world_sources(traffic_mgr: Node3D, ped_mgr: Node3D, initial_cash: int, streamer: WorldStreamer = null, gfx: GraphicsSettings = null) -> void:
+	if debug_perf_hud != null:
+		debug_perf_hud.bind_sources(streamer, traffic_mgr as TrafficManager, ped_mgr as PedestrianManager, gfx)
 	if minimap != null:
 		minimap.bind_world_sources(traffic_mgr, ped_mgr)
 	if world_map != null:
@@ -112,6 +116,20 @@ func _build_ui() -> void:
 	_cash_label.add_theme_color_override("font_color", Color(0.36, 0.96, 0.58))
 	cash_panel.add_child(_cash_label)
 	top_row.add_child(cash_panel)
+
+	# Compact Settings / Performance Diagnostics toggle button
+	_perf_toggle_btn = Button.new()
+	_perf_toggle_btn.name = "PerfToggleButton"
+	_perf_toggle_btn.text = "⚙"
+	_perf_toggle_btn.custom_minimum_size = Vector2(32.0, 28.0)
+	_perf_toggle_btn.add_theme_font_size_override("font_size", 14)
+	_perf_toggle_btn.add_theme_color_override("font_color", Color(0.86, 0.94, 1.0))
+	_perf_toggle_btn.add_theme_stylebox_override("normal", _make_glass_style(Color(0.05, 0.08, 0.13, 0.72), Color(0.32, 0.80, 1.0, 0.42), 9))
+	_perf_toggle_btn.pressed.connect(func() -> void:
+		if debug_perf_hud != null:
+			debug_perf_hud.toggle_overlay()
+	)
+	top_row.add_child(_perf_toggle_btn)
 
 	# Wanted Stars Panel (hidden at 0 stars!)
 	_wanted_panel = PanelContainer.new()
@@ -205,6 +223,11 @@ func _build_ui() -> void:
 	world_map = WorldMapOverlay.new()
 	world_map.name = "WorldMapOverlay"
 	add_child(world_map)
+
+	# 5. Toggleable Performance & Graphics Settings Overlay (hidden by default)
+	debug_perf_hud = DebugPerfHUD.new()
+	debug_perf_hud.name = "DebugPerfHUD"
+	add_child(debug_perf_hud)
 
 func _connect_signals() -> void:
 	EventBus.cash_changed.connect(_on_cash_changed)

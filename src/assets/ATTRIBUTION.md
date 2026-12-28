@@ -16,3 +16,13 @@
 - **Novara Hatch Vehicle (Prototype Test Asset with Hinged Doors & Audio)** — `src/assets/private_proto/novara_hatch/` (sourced from `ketanp1204/Godot_RaycastVehicle` with no explicit license file; renamed & intended strictly for private prototyping until replaced with a licensed CC-BY/CC0 door-rigged model for public release).
 - **Vehicle Physics Tuning Reference** — `DAShoe1/Godot-Easy-Vehicle-Physics` (`MIT License`, anti-roll ratio, nonlinear steering, fast countersteer, upright stability).
 - **Legacy Unused Prototype Assets (excluded from APK export)** — `src/assets/cc0/kenney_*`, `src/assets/cc0/quaternius_characters/` (`CC0 1.0`).
+
+## v0.12.0 Additions (Realistic 2×2 km City Streaming, Vehicles & Citizens)
+
+- **3D Vehicles & Rigged Human Citizens (53 GLB Models)** — [Vinish.dev Free 3D Models](https://vinish.dev/free-3d-models)
+  - Packs: `premium-vehicles` (9), `premium-open-cars` (10), `premium-work-vehicles` (10), `realistic-cars` (4), `low-poly-cars` (12), and `people` (8).
+  - License: **Creative Commons Attribution 4.0 International (CC BY 4.0)**.
+  - Modification: Mobile LOD2 extraction (`*_LOD2` nodes preserved, high-poly desktop LOD0/LOD1 stripped for Android performance).
+- **Real-World Urban Layout Data (Berlin Mitte Derived)** — [OpenStreetMap](https://www.openstreetmap.org/copyright)
+  - License: **Open Database License (ODbL 1.0)** — © OpenStreetMap contributors.
+  - Usage: Real 2 km × 2 km road topology, building footprints, LoD2 height estimates, parks, and river geometry transformed into the fictional city of Novara (no real-world brand names or logos retained).

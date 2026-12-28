@@ -2,9 +2,9 @@ name: Build Android APK (Godot 4.7.2)
 
 on:
   push:
-    branches: ["main", "dev"]
+    branches: ["main", "dev", "feat/**"]
   pull_request:
-    branches: ["main", "dev"]
+    branches: ["main", "dev", "feat/**"]
   workflow_dispatch:
 
 env:
@@ -129,4 +129,20 @@ jobs:
             gh release edit latest --title "Shadows of Novara v${APP_VER} (Latest APK)" --notes "تحميل مباشر لملف APK (الإصدار v${APP_VER} — ${GITHUB_SHA::7})." --latest
           else
             gh release create latest "${APK_PATH}" --title "Shadows of Novara v${APP_VER} (Latest APK)" --notes "تحميل مباشر لملف APK (الإصدار v${APP_VER} — ${GITHUB_SHA::7})." --latest
+          fi
+
+      - name: Publish Feature-Branch Preview APK (streaming-preview)
+        if: startsWith(github.ref, 'refs/heads/feat/') && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APP_VER="$(grep -E '^config/version=' project.godot | cut -d'"' -f2 || echo 'dev')"
+          APK_PATH="build/android/${EXPORT_NAME}-debug.apk"
+          git tag -f streaming-preview
+          git push origin refs/tags/streaming-preview --force
+          if gh release view streaming-preview >/dev/null 2>&1; then
+            gh release upload streaming-preview "${APK_PATH}" --clobber
+            gh release edit streaming-preview --title "Shadows of Novara v${APP_VER} (World Streaming Branch Preview)" --notes "نسخة معاينة لفرع feat/novara-realistic-city-streaming (${GITHUB_SHA::7})." --prerelease
+          else
+            gh release create streaming-preview "${APK_PATH}" --title "Shadows of Novara v${APP_VER} (World Streaming Branch Preview)" --notes "نسخة معاينة لفرع feat/novara-realistic-city-streaming (${GITHUB_SHA::7})." --prerelease
           fi

@@ -1,195 +1,119 @@
 class_name TrafficManager
 extends Node3D
-## Spawns and manages all parked drivable city vehicles, live AI Traffic vehicles,
-## and active Police Pursuit AI across the 440m x 440m City of Novara.
+## Manages AI urban traffic, police pursuit interception, and chunk-streamed parked vehicles
+## across Novara's 2x2 km 8-district road network using our 35-vehicle CC BY 4.0 catalog.
+## Enforces a mobile-friendly active physics vehicle cap and distant low-poly LOD proxy swap.
 
 const BASE_VEHICLE_SCENE: PackedScene = preload("res://src/vehicles/base_vehicle.tscn")
-const LOOKAHEAD_DIST: float = 11.5
-const WAYPOINT_ADVANCE_DIST: float = 9.0
+const WAYPOINT_ADVANCE_DIST: float = 9.5
+const LOOKAHEAD_DIST: float = 13.0
 
-class TrafficAgent extends RefCounted:
+class TrafficAgent:
 	var vehicle: RaycastVehicle
 	var route: PackedVector3Array
 	var wp_index: int = 0
-	var cruise_kmh: float = 36.0
+	var cruise_kmh: float = 40.0
 	var stuck_timer: float = 0.0
 	var is_police: bool = false
-	var originally_parked: bool = false
 
 var _all_vehicles: Array[RaycastVehicle] = []
 var _agents: Array[TrafficAgent] = []
-var _starter_vehicle: RaycastVehicle = null
 var _wanted_stars: int = 0
+var _max_streamed_parked: int = 12
+var _streamed_parked_count: int = 0
+var _spawn_seed: int = 7
 
-func setup(starter: RaycastVehicle) -> void:
-	_starter_vehicle = starter
+func setup(starter_vehicle: RaycastVehicle) -> void:
 	_all_vehicles.clear()
 	_agents.clear()
-	_wanted_stars = 0
-	if starter != null:
-		_all_vehicles.append(starter)
-	_spawn_parked_fleet()
-	_spawn_live_traffic()
+	_streamed_parked_count = 0
+	if starter_vehicle != null:
+		_all_vehicles.append(starter_vehicle)
+
 	if not EventBus.wanted_level_changed.is_connected(_on_wanted_level_changed):
 		EventBus.wanted_level_changed.connect(_on_wanted_level_changed)
 
-func get_all_vehicles() -> Array[RaycastVehicle]:
-	return _all_vehicles
-
-func get_active_ai_count() -> int:
-	var count: int = 0
-	for ag: TrafficAgent in _agents:
-		if is_instance_valid(ag.vehicle) and ag.vehicle.is_ai_controlled():
-			count += 1
-	return count
-
-func get_pursuing_police_count() -> int:
-	var count: int = 0
-	for ag: TrafficAgent in _agents:
-		if ag.is_police and is_instance_valid(ag.vehicle) and ag.vehicle.is_in_pursuit():
-			count += 1
-	return count
-
-func get_nearest_police_distance(pos: Vector3) -> float:
-	var best: float = 999.0
-	for ag: TrafficAgent in _agents:
-		if not ag.is_police or not is_instance_valid(ag.vehicle):
-			continue
-		if ag.vehicle.is_driven():
-			continue
-		best = minf(best, ag.vehicle.global_position.distance_to(pos))
-	return best
-
-func get_vehicle_blips() -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	for v: RaycastVehicle in _all_vehicles:
-		if not is_instance_valid(v):
-			continue
-		out.append({
-			"pos": v.global_position,
-			"archetype": v.archetype,
-			"is_driven": v.is_driven(),
-			"is_pursuing": v.is_in_pursuit(),
-		})
-	return out
-
-func find_vehicle_by_archetype(arch: String, prefer_parked: bool = true) -> RaycastVehicle:
-	var fallback: RaycastVehicle = null
-	for v: RaycastVehicle in _all_vehicles:
-		if not is_instance_valid(v) or v == _starter_vehicle:
-			continue
-		if v.archetype == arch:
-			if prefer_parked and not v.is_ai_controlled():
-				return v
-			if fallback == null:
-				fallback = v
-	return fallback
-
-func get_first_ai_vehicle() -> RaycastVehicle:
-	for ag: TrafficAgent in _agents:
-		if is_instance_valid(ag.vehicle) and ag.vehicle.is_ai_controlled():
-			return ag.vehicle
-	return null
-
-func _on_wanted_level_changed(stars: int, _heat: float) -> void:
-	_wanted_stars = stars
-	for ag: TrafficAgent in _agents:
-		if not ag.is_police or not is_instance_valid(ag.vehicle):
-			continue
-		if ag.vehicle.is_driven():
-			ag.vehicle.set_pursuit_mode(false)
-			continue
-		if stars >= 1:
-			ag.vehicle.set_ai_enabled(true)
-			ag.vehicle.set_pursuit_mode(true)
-		else:
-			ag.vehicle.set_pursuit_mode(false)
-			if ag.originally_parked:
-				ag.vehicle.set_ai_enabled(false)
-
-func _spawn_parked_fleet() -> void:
-	var specs: Array = [
-		["ParkedMuscle_OldTown", "muscle", Color.WHITE, Vector3(4.2, 0.08, 22.5), 0.0],
-		["ParkedPolice_MainEast", "police", Color.WHITE, Vector3(24.0, 0.08, -4.4), 90.0],
-		["ParkedTaxi_MainWest", "taxi", Color.WHITE, Vector3(-26.0, 0.08, -4.4), 90.0],
-		["ParkedSedan_Downtown", "sedan", VehicleCatalog.SEDAN_COLORS[0], Vector3(16.0, 0.08, -74.0), 90.0],
-		["ParkedHatch_CentralPark", "hatch", VehicleCatalog.HATCH_COLORS[1], Vector3(74.0, 0.08, -26.0), 180.0],
-		["ParkedSedan_Industrial", "sedan", VehicleCatalog.SEDAN_COLORS[1], Vector3(-18.0, 0.08, 74.0), -90.0],
-		["ParkedMuscle_Marina", "muscle", Color.WHITE, Vector3(18.0, 0.08, 276.0), 90.0],
-		["ParkedPolice_Stadium", "police", Color.WHITE, Vector3(-178.0, 0.08, -224.0), 0.0],
-		["ParkedHatch_Uptown", "hatch", VehicleCatalog.HATCH_COLORS[4], Vector3(16.0, 0.08, -276.0), -90.0],
+	# 1. Core showcase parked fleet near Salim's Garage & central districts (diverse categories immediately accessible!)
+	var parked_specs: Array = [
+		["ParkedLuxurySaloon", "luxury_saloon", Color(0.14, 0.17, 0.22), Vector3(-13.5, 0.08, -11.0), 180.0],
+		["ParkedSupercar",     "supercar",      Color(0.76, 0.10, 0.12), Vector3(13.5, 0.08, 12.0), 0.0],
+		["ParkedPolicePlaza",  "police",        Color.WHITE,             Vector3(14.5, 0.08, -14.0), 90.0],
+		["ParkedAmbulance",    "ambulance",     Color.WHITE,             Vector3(-18.5, 0.08, 22.0), -90.0],
+		["ParkedConvertible",  "luxury_convertible", Color.WHITE,        Vector3(24.0, 0.08, -6.5), -90.0],
+		["ParkedLuxurySUV",    "luxury_suv",    Color(0.20, 0.26, 0.34), Vector3(-28.0, 0.08, -6.5), 90.0],
+		["ParkedDesertPickup", "desert_pickup", Color.WHITE,             Vector3(36.0, 0.08, 8.5), 90.0],
+		["ParkedFireEngine",   "fire_engine",   Color.WHITE,             Vector3(-38.0, 0.08, 28.0), 0.0],
+		["ParkedFoodTruck",    "food_truck",    Color.WHITE,             Vector3(28.0, 0.08, 34.0), 180.0],
+		["ParkedHotHatch",     "hot_hatchback", Color(0.12, 0.42, 0.62), Vector3(-24.0, 0.08, -32.0), 0.0],
 	]
-	for sp: Array in specs:
-		var arch: String = String(sp[1])
-		var v: RaycastVehicle = _create_vehicle(
-			String(sp[0]),
-			arch,
-			sp[2] as Color,
-			sp[3] as Vector3,
-			float(sp[4]),
-			false
-		)
-		# Register parked Police cruiser so it joins pursuits when wanted stars rise!
-		if arch == "police":
-			var pag: TrafficAgent = TrafficAgent.new()
-			pag.vehicle = v
-			pag.route = PackedVector3Array([Vector3(24.0, 0.0, -4.4)])
-			pag.cruise_kmh = 54.0
-			pag.is_police = true
-			pag.originally_parked = true
-			_agents.append(pag)
+	for spec: Array in parked_specs:
+		_create_vehicle(String(spec[0]), String(spec[1]), spec[2] as Color, spec[3] as Vector3, float(spec[4]), false)
 
-func _spawn_live_traffic() -> void:
-	var loop_inner: PackedVector3Array = PackedVector3Array([
-		Vector3(-66.6, 0.0, 58.0),
-		Vector3(-66.6, 0.0, 0.0),
-		Vector3(-66.6, 0.0, -58.0),
-		Vector3(-58.0, 0.0, -66.6),
-		Vector3(0.0, 0.0, -66.6),
-		Vector3(58.0, 0.0, -66.6),
-		Vector3(66.6, 0.0, -58.0),
-		Vector3(66.6, 0.0, 0.0),
-		Vector3(66.6, 0.0, 58.0),
-		Vector3(58.0, 0.0, 66.6),
-		Vector3(0.0, 0.0, 66.6),
-		Vector3(-58.0, 0.0, 66.6),
+	# 2. Living AI Traffic Patrol Loops across Inner Midtown (+-360m) and Outer Ring Highway (+-840m)
+	var loop_midtown: PackedVector3Array = PackedVector3Array([
+		Vector3(-340.0, 0.0, -363.5),
+		Vector3(0.0, 0.0, -363.5),
+		Vector3(340.0, 0.0, -363.5),
+		Vector3(363.5, 0.0, -340.0),
+		Vector3(363.5, 0.0, 0.0),
+		Vector3(363.5, 0.0, 340.0),
+		Vector3(340.0, 0.0, 363.5),
+		Vector3(0.0, 0.0, 363.5),
+		Vector3(-340.0, 0.0, 363.5),
+		Vector3(-363.5, 0.0, 340.0),
+		Vector3(-363.5, 0.0, 0.0),
+		Vector3(-363.5, 0.0, -340.0),
 	])
-	var loop_outer: PackedVector3Array = PackedVector3Array([
-		Vector3(-160.0, 0.0, 173.6),
-		Vector3(0.0, 0.0, 173.6),
-		Vector3(160.0, 0.0, 173.6),
-		Vector3(173.6, 0.0, 160.0),
-		Vector3(173.6, 0.0, 0.0),
-		Vector3(173.6, 0.0, -160.0),
-		Vector3(160.0, 0.0, -173.6),
-		Vector3(0.0, 0.0, -173.6),
-		Vector3(-160.0, 0.0, -173.6),
-		Vector3(-173.6, 0.0, -160.0),
-		Vector3(-173.6, 0.0, 0.0),
-		Vector3(-173.6, 0.0, 160.0),
+	var loop_grand_ns: PackedVector3Array = PackedVector3Array([
+		Vector3(4.2, 0.0, -820.0),
+		Vector3(4.2, 0.0, -360.0),
+		Vector3(4.2, 0.0, 0.0),
+		Vector3(4.2, 0.0, 360.0),
+		Vector3(4.2, 0.0, 820.0),
+		Vector3(-4.2, 0.0, 820.0),
+		Vector3(-4.2, 0.0, 360.0),
+		Vector3(-4.2, 0.0, 0.0),
+		Vector3(-4.2, 0.0, -360.0),
+		Vector3(-4.2, 0.0, -820.0),
 	])
-	var loop_main: PackedVector3Array = PackedVector3Array([
-		Vector3(-58.0, 0.0, 3.3),
-		Vector3(0.0, 0.0, 3.3),
-		Vector3(58.0, 0.0, 3.3),
-		Vector3(66.6, 0.0, 11.0),
-		Vector3(66.6, 0.0, 58.0),
-		Vector3(58.0, 0.0, 66.6),
-		Vector3(0.0, 0.0, 66.6),
-		Vector3(-58.0, 0.0, 66.6),
-		Vector3(-66.6, 0.0, 58.0),
-		Vector3(-66.6, 0.0, 11.0),
+	var loop_grand_ew: PackedVector3Array = PackedVector3Array([
+		Vector3(-820.0, 0.0, 4.2),
+		Vector3(-360.0, 0.0, 4.2),
+		Vector3(0.0, 0.0, 4.2),
+		Vector3(360.0, 0.0, 4.2),
+		Vector3(820.0, 0.0, 4.2),
+		Vector3(820.0, 0.0, -4.2),
+		Vector3(360.0, 0.0, -4.2),
+		Vector3(0.0, 0.0, -4.2),
+		Vector3(-360.0, 0.0, -4.2),
+		Vector3(-820.0, 0.0, -4.2),
+	])
+	var loop_highway: PackedVector3Array = PackedVector3Array([
+		Vector3(-820.0, 0.0, -844.0),
+		Vector3(0.0, 0.0, -844.0),
+		Vector3(820.0, 0.0, -844.0),
+		Vector3(844.0, 0.0, -820.0),
+		Vector3(844.0, 0.0, 0.0),
+		Vector3(844.0, 0.0, 820.0),
+		Vector3(820.0, 0.0, 844.0),
+		Vector3(0.0, 0.0, 844.0),
+		Vector3(-820.0, 0.0, 844.0),
+		Vector3(-844.0, 0.0, 820.0),
+		Vector3(-844.0, 0.0, 0.0),
+		Vector3(-844.0, 0.0, -820.0),
 	])
 
 	var traffic_specs: Array = [
-		["TrafficTaxi_InnerN", "taxi", Color.WHITE, loop_inner, 5, Vector3(26.0, 0.08, -66.6), 36.0],
-		["TrafficSedan_InnerE", "sedan", VehicleCatalog.SEDAN_COLORS[2], loop_inner, 8, Vector3(66.6, 0.08, 12.0), 38.0],
-		["TrafficHatch_InnerW", "hatch", VehicleCatalog.HATCH_COLORS[2], loop_inner, 2, Vector3(-66.6, 0.08, -14.0), 35.0],
-		["TrafficPolice_RingE", "police", Color.WHITE, loop_outer, 5, Vector3(173.6, 0.08, 36.0), 50.0],
-		["TrafficPolice_InnerS", "police", Color.WHITE, loop_inner, 10, Vector3(28.0, 0.08, 66.6), 42.0],
-		["TrafficMuscle_RingN", "muscle", Color.WHITE, loop_outer, 8, Vector3(-36.0, 0.08, -173.6), 52.0],
-		["TrafficSedan_RingW", "sedan", VehicleCatalog.SEDAN_COLORS[3], loop_outer, 11, Vector3(-173.6, 0.08, -18.0), 48.0],
-		["TrafficHatch_MainSt", "hatch", VehicleCatalog.HATCH_COLORS[3], loop_main, 2, Vector3(28.0, 0.08, 3.3), 32.0],
+		["TrafficTaxi_NS",       "taxi",            Color.WHITE,             loop_grand_ns, 3, Vector3(4.2, 0.08, 72.0),   40.0],
+		["TrafficPolice_NS",     "police",          Color.WHITE,             loop_grand_ns, 8, Vector3(-4.2, 0.08, -95.0), 48.0],
+		["TrafficSedan_EW",      "sedan",           VehicleCatalog.SEDAN_COLORS[0], loop_grand_ew, 3, Vector3(68.0, 0.08, 4.2), 38.0],
+		["TrafficGT_EW",         "grand_tourer",    Color(0.58, 0.10, 0.12), loop_grand_ew, 8, Vector3(-86.0, 0.08, -4.2), 52.0],
+		["TrafficPolice_Mid",    "police",          Color.WHITE,             loop_midtown,  1, Vector3(-110.0, 0.08, -363.5), 50.0],
+		["TrafficBus_Mid",       "school_bus",      Color.WHITE,             loop_midtown,  4, Vector3(363.5, 0.08, -120.0), 34.0],
+		["TrafficBoxTruck_Mid",  "box_truck",       Color.WHITE,             loop_midtown,  7, Vector3(120.0, 0.08, 363.5), 36.0],
+		["TrafficRoadster_Mid",  "sports_roadster", Color.WHITE,             loop_midtown, 10, Vector3(-363.5, 0.08, 120.0), 54.0],
+		["TrafficSemi_Hwy",      "show_semi",       Color.WHITE,             loop_highway,  1, Vector3(-240.0, 0.08, -844.0), 56.0],
+		["TrafficMuscle_Hwy",    "muscle",          Color(0.18, 0.22, 0.28), loop_highway,  4, Vector3(844.0, 0.08, -220.0), 62.0],
 	]
 
 	for ts: Array in traffic_specs:
@@ -208,6 +132,70 @@ func _spawn_live_traffic() -> void:
 		agent.cruise_kmh = float(ts[6])
 		agent.is_police = arch == "police"
 		_agents.append(agent)
+
+## Callback invoked by WorldStreamer when a chunk enters active range.
+## Respects the active vehicle physics budget and restores saved position/health cleanly!
+func spawn_chunk_parked_vehicle(
+	slot_id: String,
+	world_pos: Vector3,
+	rot_y: float,
+	district_id: String,
+	saved_archetype: String,
+	saved_health: float
+) -> Node3D:
+	_prune_freed_vehicles()
+	if _all_vehicles.size() >= (21 + _max_streamed_parked):
+		return null
+	_spawn_seed += 1
+	var arch: String = saved_archetype
+	if arch.is_empty() or not VehicleCatalog.MODEL_PATHS.has(arch):
+		arch = VehicleCatalog.pick_for_district(district_id, _spawn_seed)
+	var col: Color = VehicleCatalog.HATCH_COLORS[_spawn_seed % VehicleCatalog.HATCH_COLORS.size()]
+	var v: RaycastVehicle = _create_vehicle("StreamedCar_" + slot_id, arch, col, world_pos, rad_to_deg(rot_y), false)
+	if saved_health < 0.99:
+		v.set_health_ratio(saved_health)
+	_streamed_parked_count += 1
+	return v
+
+func set_quality_budget(max_streamed_parked: int) -> void:
+	_max_streamed_parked = clampi(max_streamed_parked, 4, 24)
+
+func _prune_freed_vehicles() -> void:
+	var live: Array[RaycastVehicle] = []
+	for v: RaycastVehicle in _all_vehicles:
+		if is_instance_valid(v):
+			live.append(v)
+	_all_vehicles = live
+
+func _on_wanted_level_changed(stars: int, _heat: float) -> void:
+	_wanted_stars = stars
+	for ag: TrafficAgent in _agents:
+		if ag.is_police and is_instance_valid(ag.vehicle):
+			ag.vehicle.set_pursuit_mode(stars >= 1)
+
+func get_all_vehicles() -> Array[RaycastVehicle]:
+	_prune_freed_vehicles()
+	return _all_vehicles
+
+func get_active_traffic_count() -> int:
+	var c: int = 0
+	for ag: TrafficAgent in _agents:
+		if is_instance_valid(ag.vehicle) and ag.vehicle.is_ai_controlled():
+			c += 1
+	return c
+
+func get_police_vehicles() -> Array[RaycastVehicle]:
+	var out: Array[RaycastVehicle] = []
+	for ag: TrafficAgent in _agents:
+		if ag.is_police and is_instance_valid(ag.vehicle):
+			out.append(ag.vehicle)
+	return out
+
+func get_nearest_police_distance(world_pos: Vector3) -> float:
+	var best: float = 9999.0
+	for pv: RaycastVehicle in get_police_vehicles():
+		best = minf(best, pv.global_position.distance_to(world_pos))
+	return best
 
 func _create_vehicle(
 	node_name: String,
@@ -250,35 +238,29 @@ func _update_police_pursuit(ag: TrafficAgent, delta: float) -> void:
 	right.y = 0.0
 	right = right.normalized() if right.length_squared() > 0.001 else Vector3.RIGHT
 
-	# Lead target slightly by velocity for realistic interception.
 	var target_pos: Vector3 = target_node.global_position
 	if target_node is RigidBody3D:
 		target_pos += (target_node as RigidBody3D).linear_velocity * 0.65
 	var to_target: Vector3 = Vector3(target_pos.x - pos.x, 0.0, target_pos.z - pos.z)
 	var dist: float = to_target.length()
 	if dist < 5.8:
-		# Hold close to pin and bust suspect!
 		v.set_ai_controls(0.0, 0.0, true)
 		return
-
 	var to_dir: Vector3 = to_target / maxf(dist, 0.01)
 	var signed_left_rad: float = atan2(-right.dot(to_dir), fwd.dot(to_dir))
 	var steer_cmd: float = clampf(signed_left_rad / deg_to_rad(28.0), -1.0, 1.0)
 	var pursuit_kmh: float = minf(58.0 + float(_wanted_stars) * 6.0, 86.0)
 	var turn_slow: float = clampf(1.0 - absf(signed_left_rad) * 0.55, 0.42, 1.0)
 	var target_kmh: float = pursuit_kmh * turn_slow
-
 	var speed_kmh: float = v.linear_velocity.dot(fwd) * 3.6
 	var throttle_cmd: float = 0.0
 	if absf(signed_left_rad) > deg_to_rad(110.0) and speed_kmh < 6.0:
-		# Reverse & counter-steer if suspect is directly behind!
 		throttle_cmd = -0.65
 		steer_cmd = -signf(steer_cmd)
 	elif speed_kmh < target_kmh:
 		throttle_cmd = clampf((target_kmh - speed_kmh) / 14.0, 0.42, 0.94)
 	else:
 		throttle_cmd = -0.25
-
 	if absf(speed_kmh) < 1.0:
 		ag.stuck_timer += delta
 		if ag.stuck_timer > 2.2:
@@ -368,3 +350,38 @@ func _detect_forward_obstacle_dist(self_v: RaycastVehicle, pos: Vector3, fwd: Ve
 		if ahead > 2.2 and ahead < 15.0 and lat < 2.9:
 			min_ahead = minf(min_ahead, ahead)
 	return min_ahead
+
+func get_vehicle_blips() -> Array:
+	var out: Array = []
+	for v: RaycastVehicle in _all_vehicles:
+		if is_instance_valid(v):
+			out.append({"pos": v.global_position, "archetype": v.archetype, "driven": v.is_driven()})
+	return out
+
+
+func get_active_ai_count() -> int:
+	return get_active_traffic_count()
+
+func get_pursuing_police_count() -> int:
+	var c: int = 0
+	for ag: TrafficAgent in _agents:
+		if ag.is_police and is_instance_valid(ag.vehicle) and ag.vehicle.is_ai_controlled() and _wanted_stars >= 1:
+			c += 1
+	return c
+
+func find_vehicle_by_archetype(arch: String, prefer_parked: bool = true) -> RaycastVehicle:
+	var fallback: RaycastVehicle = null
+	for v: RaycastVehicle in _all_vehicles:
+		if not is_instance_valid(v) or v.archetype != arch:
+			continue
+		if prefer_parked and not v.is_ai_controlled():
+			return v
+		if fallback == null:
+			fallback = v
+	return fallback
+
+func get_first_ai_vehicle() -> RaycastVehicle:
+	for ag: TrafficAgent in _agents:
+		if is_instance_valid(ag.vehicle) and ag.vehicle.is_ai_controlled():
+			return ag.vehicle
+	return null
