@@ -5,7 +5,7 @@ extends Node3D
 ## business men/women, casual citizens, construction workers, doctors, runners, and security officers.
 
 var _pedestrians: Array[PedestrianNPC] = []
-var _quality_limit: int = 18
+var _quality_limit: int = 36
 
 const OUTFIT_TINTS: Array[Color] = [
 	Color(0.75, 0.85, 1.0),
@@ -60,6 +60,34 @@ func setup() -> void:
 		Vector3(372.0, 0.12, 120.0), Vector3(372.0, 0.12, 280.0),
 		Vector3(348.0, 0.12, 280.0), Vector3(348.0, 0.12, 120.0),
 	])
+	var loop_beach_walk: PackedVector3Array = PackedVector3Array([
+		Vector3(-240.0, 0.12, 1265.0), Vector3(240.0, 0.12, 1265.0),
+		Vector3(240.0, 0.12, 1295.0),  Vector3(-240.0, 0.12, 1295.0),
+	])
+	var loop_beach_pier: PackedVector3Array = PackedVector3Array([
+		Vector3(-85.0, 0.12, 1310.0), Vector3(85.0, 0.12, 1310.0),
+		Vector3(85.0, 0.12, 1340.0),  Vector3(-85.0, 0.12, 1340.0),
+	])
+	var loop_mall: PackedVector3Array = PackedVector3Array([
+		Vector3(355.0, 0.12, -110.0), Vector3(465.0, 0.12, -110.0),
+		Vector3(465.0, 0.12, -75.0),  Vector3(355.0, 0.12, -75.0),
+	])
+	var loop_police_hosp: PackedVector3Array = PackedVector3Array([
+		Vector3(175.0, 0.12, -160.0), Vector3(255.0, 0.12, -160.0),
+		Vector3(255.0, 0.12, -145.0), Vector3(175.0, 0.12, -145.0),
+	])
+	var loop_airport: PackedVector3Array = PackedVector3Array([
+		Vector3(1225.0, 0.12, -310.0), Vector3(1225.0, 0.12, -130.0),
+		Vector3(1250.0, 0.12, -130.0), Vector3(1250.0, 0.12, -310.0),
+	])
+	var loop_desert: PackedVector3Array = PackedVector3Array([
+		Vector3(-120.0, 0.12, -1370.0), Vector3(120.0, 0.12, -1370.0),
+		Vector3(120.0, 0.12, -1410.0),  Vector3(-120.0, 0.12, -1410.0),
+	])
+	var loop_suburbs_w: PackedVector3Array = PackedVector3Array([
+		Vector3(-1140.0, 0.12, -120.0), Vector3(-1140.0, 0.12, 120.0),
+		Vector3(-1020.0, 0.12, 120.0),  Vector3(-1020.0, 0.12, -120.0),
+	])
 
 	# Format: [route, wp, tint, character_type, height_scale, walk_speed, is_jogger]
 	var specs: Array = [
@@ -81,6 +109,25 @@ func setup() -> void:
 		[loop_marina,      0, OUTFIT_TINTS[3], "runner_woman",        0.96, 2.60, true],
 		[loop_residential, 0, OUTFIT_TINTS[4], "rocketbox",           0.98, 1.38, false],
 		[loop_industrial,  0, OUTFIT_TINTS[5], "construction_worker", 1.06, 1.30, false],
+		# v0.13.0 Mega-World Citizens (Beach, Amusement Pier, Luxury Mall, Police HQ, Airport, Desert Medina & West Suburbs!)
+		[loop_beach_walk,  0, OUTFIT_TINTS[0], "runner_woman",        0.96, 2.65, true],
+		[loop_beach_walk,  1, OUTFIT_TINTS[1], "casual_man",          1.01, 1.38, false],
+		[loop_beach_walk,  2, OUTFIT_TINTS[2], "casual_woman",        0.97, 1.44, false],
+		[loop_beach_walk,  3, OUTFIT_TINTS[5], "rocketbox",           1.00, 1.40, false],
+		[loop_beach_pier,  0, OUTFIT_TINTS[3], "casual_woman",        0.95, 1.42, false],
+		[loop_beach_pier,  2, OUTFIT_TINTS[4], "runner_woman",        0.98, 2.55, true],
+		[loop_mall,        0, OUTFIT_TINTS[0], "business_woman",      0.98, 1.50, false],
+		[loop_mall,        1, OUTFIT_TINTS[2], "casual_man",          1.02, 1.40, false],
+		[loop_mall,        2, OUTFIT_TINTS[3], "business_man",        1.04, 1.48, false],
+		[loop_police_hosp, 0, OUTFIT_TINTS[4], "security_officer",    1.04, 1.52, false],
+		[loop_police_hosp, 2, OUTFIT_TINTS[1], "security_officer",    1.03, 1.48, false],
+		[loop_airport,     0, OUTFIT_TINTS[0], "business_man",        1.03, 1.54, false],
+		[loop_airport,     1, OUTFIT_TINTS[5], "business_woman",      0.97, 1.48, false],
+		[loop_airport,     2, OUTFIT_TINTS[3], "security_officer",    1.04, 1.45, false],
+		[loop_desert,      0, OUTFIT_TINTS[5], "casual_man",          1.01, 1.36, false],
+		[loop_desert,      2, OUTFIT_TINTS[1], "casual_woman",        0.97, 1.38, false],
+		[loop_suburbs_w,   0, OUTFIT_TINTS[2], "runner_woman",        0.97, 2.60, true],
+		[loop_suburbs_w,   2, OUTFIT_TINTS[0], "doctor",              1.01, 1.42, false],
 	]
 
 	for idx: int in range(specs.size()):

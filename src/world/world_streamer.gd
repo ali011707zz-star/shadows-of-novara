@@ -158,7 +158,7 @@ func apply_quality_preset(radius: int, vis_end: float) -> void:
 		if cb != null:
 			cb.set_visibility_end(visibility_range_end)
 	if _hlod != null:
-		_hlod.set_visibility_distance(visibility_range_end * 0.58, 1650.0)
+		_hlod.set_visibility_distance(visibility_range_end * 0.58, 2650.0)
 
 func set_night_emission(level: float) -> void:
 	_night_emission = level
@@ -170,22 +170,30 @@ func set_night_emission(level: float) -> void:
 func get_district_at(world_pos: Vector3) -> String:
 	var x: float = world_pos.x
 	var z: float = world_pos.z
-	if z > 420.0 or (absf(x + 0.72 * z - 80.0) < 125.0 and z > 100.0):
-		return "الكورنيش والمارينا"
-	if absf(x) > 780.0 or absf(z) > 780.0:
-		return "الطريق السريع الدائري"
+	if z > 1100.0:
+		return "مدينة الشاطئ والملاهي"
+	if x > 1020.0 and z < 360.0:
+		return "مطار نوفارا الدولي"
+	if x > 1020.0 and z >= 360.0:
+		return "ميناء الدريفت ومارينا اليخوت"
+	if x < -1020.0 and z < -80.0:
+		return "حلبة سباق نوفارا الكبرى"
+	if x < -1020.0 and z >= -80.0:
+		return "حديقة القفز والستنت"
+	if z < -1020.0:
+		return "المدينة الصحراوية والأهرامات"
+	if z > 520.0:
+		return "الجسور الكبرى والكورنيش"
 	if x < -420.0 and z < -180.0:
 		return "ضواحي نوفارا الهادئة"
-	if x < -420.0 and z >= -180.0:
-		return "الحي السكني — المرجان"
 	if x > 420.0 and z > -140.0:
 		return "المنطقة الصناعية — الميناء"
 	if x > 140.0 and z < -280.0:
 		return "حديقة نوفارا الكبرى"
-	if absf(x) < 280.0 and z < -80.0:
+	if absf(x) < 320.0 and z < -60.0:
 		return "وسط المدينة — أبراج نوفارا"
-	if x >= 80.0 and absf(z) <= 280.0:
-		return "الحي التجاري — ساحة النور"
+	if x >= 100.0 and absf(z) <= 320.0:
+		return "الحي التجاري والمول الفاخر"
 	return "الحي السكني — المرجان"
 
 ## Synchronously ensures the destination chunk and its immediate 4-neighbors are 100% loaded
@@ -232,7 +240,8 @@ func get_parked_vehicle_state(slot_id: String) -> Dictionary:
 ## Snaps any world XZ coordinate cleanly onto the nearest real 2x2 km city road centerline.
 func snap_to_nearest_road(world_pos: Vector3) -> Vector3:
 	var roads: Array = manifest.get("map_roads", []) as Array
-	var best_pt: Vector3 = Vector3(clampf(world_pos.x, -920.0, 920.0), 0.05, clampf(world_pos.z, -920.0, 920.0))
+	var lim: float = half_world - 80.0
+	var best_pt: Vector3 = Vector3(clampf(world_pos.x, -lim, lim), 0.05, clampf(world_pos.z, -lim, lim))
 	var best_d2: float = 1e18
 	for r_var: Variant in roads:
 		var r: Array = r_var as Array
@@ -296,8 +305,11 @@ func _process(delta: float) -> void:
 		else:
 			_duplicate_load_attempts += 1
 
-	# 3. Unload at most 1 distant chunk per frame (NEVER unloading _current_chunk!)
-	if not _unload_queue.is_empty():
+	# 3. Unload up to 2 distant chunks per frame when queue builds up (NEVER unloading _current_chunk!)
+	var unloads_this_frame: int = 2 if _unload_queue.size() > 3 else 1
+	for _ui: int in range(unloads_this_frame):
+		if _unload_queue.is_empty():
+			break
 		var uc: Vector2i = _unload_queue.pop_front()
 		if uc != _current_chunk:
 			_unload_chunk_now(uc)
@@ -366,8 +378,9 @@ func _refresh_chunk_queues(viewer_pos: Vector3, viewer_vel: Vector3) -> void:
 		var c: Vector2i = c_var as Vector2i
 		if c == _current_chunk or desired.has(c):
 			continue
-		var dist_cheb: int = maxi(absi(c.x - _current_chunk.x), absi(c.y - _current_chunk.y))
-		if dist_cheb > unload_r:
+		var dx_u: int = c.x - _current_chunk.x
+		var dz_u: int = c.y - _current_chunk.y
+		if dx_u * dx_u + dz_u * dz_u > unload_r * unload_r + 1:
 			_unload_queue.append(c)
 
 func _chunk_priority_score(c: Vector2i, viewer_pos: Vector3, fwd: Vector2) -> float:
@@ -389,7 +402,12 @@ func _start_chunk_builder(c: Vector2i) -> CityChunkBuilder:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not (parsed is Dictionary):
 		return null
-	var cb: CityChunkBuilder = CityChunkBuilder.new(c, parsed as Dictionary, visibility_range_end)
+	var d: Dictionary = parsed as Dictionary
+	for lm_var: Variant in (d.get("landmarks_3d", []) as Array):
+		var lm: Array = lm_var as Array
+		if not lm.is_empty():
+			request_threaded_asset(String(lm[0]))
+	var cb: CityChunkBuilder = CityChunkBuilder.new(c, d, visibility_range_end, Callable(self, "get_threaded_asset"))
 	_chunks_root.add_child(cb.root)
 	_building_chunks[c] = cb
 	return cb
@@ -473,3 +491,11 @@ func _save_and_release_chunk_parked_vehicles(c: Vector2i) -> void:
 		_active_slot_vehicles.erase(slot_id)
 		v_node.queue_free()
 	_chunk_parked_nodes.erase(c)
+
+func get_loaded_landmark_count() -> int:
+	var total: int = 0
+	for cb_var: Variant in _loaded_chunks.values():
+		var cb: CityChunkBuilder = cb_var as CityChunkBuilder
+		if cb != null:
+			total += cb.get_landmark_count()
+	return total

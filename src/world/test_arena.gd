@@ -87,6 +87,7 @@ func _ready() -> void:
 
 	EventBus.reset_requested.connect(_on_reset_requested)
 	EventBus.fast_travel_requested.connect(_on_fast_travel_requested)
+	EventBus.vehicle_delivery_requested.connect(_on_vehicle_delivery_requested)
 
 func get_world_streamer() -> WorldStreamer:
 	return _world_streamer
@@ -143,7 +144,7 @@ func _find_safe_ground_pos(pos: Vector3) -> Vector3:
 	# Building roof detected -> snap cleanly to nearest real 2x2 km road centerline!
 	if _world_streamer != null:
 		return _world_streamer.snap_to_nearest_road(pos)
-	return Vector3(clampf(pos.x, -920.0, 920.0), 0.05, clampf(pos.z, -920.0, 920.0))
+	return Vector3(clampf(pos.x, -1960.0, 1960.0), 0.05, clampf(pos.z, -1960.0, 1960.0))
 
 func _on_reset_requested() -> void:
 	if GameManager.active_vehicle != null and is_instance_valid(GameManager.active_vehicle):
@@ -171,3 +172,19 @@ func _apply_planar_environment_pbr() -> void:
 			var w_mi: MeshInstance3D = get_node_or_null(wn + "/MeshInstance3D") as MeshInstance3D
 			if w_mi != null:
 				w_mi.material_override = wm
+
+func _on_vehicle_delivery_requested(archetype: String) -> void:
+	if _traffic_manager == null:
+		return
+	var actor: Node3D = GameManager.active_vehicle if GameManager.is_driving() else player
+	var base_pos: Vector3 = actor.global_position if actor != null else Vector3.ZERO
+	var yaw: float = actor.rotation.y if actor != null else 0.0
+	var v: RaycastVehicle = _traffic_manager.deliver_vehicle(archetype, base_pos, yaw)
+	if v != null:
+		var lbl: String = VehicleCatalog.get_prompt_label(archetype).replace("قيادة ", "")
+		var vc: String = VehicleCatalog.get_vehicle_class(archetype)
+		if vc == "boat" and not SpecialVehiclePhysics.is_in_water_zone(base_pos):
+			EventBus.custom_waypoint_set.emit(v.global_position)
+			EventBus.notification_toast.emit("تم تجهيز %s في البحر عند الشاطئ!" % lbl, Color(0.24, 0.88, 1.0))
+		else:
+			EventBus.notification_toast.emit("تم توصيل %s أمامك مباشرة!" % lbl, Color(0.32, 0.96, 0.64))

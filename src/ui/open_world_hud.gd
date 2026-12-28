@@ -8,6 +8,8 @@ const ARABIC_FONT: FontFile = preload("res://src/assets/fonts/IBMPlexSansArabic-
 var minimap: MinimapRadar = null
 var world_map: WorldMapOverlay = null
 var debug_perf_hud: DebugPerfHUD = null
+var smartphone: SmartphoneOverlay = null
+var _phone_btn: Button = null
 var _perf_toggle_btn: Button = null
 var _cash_label: Label = null
 var _clock_btn: Button = null
@@ -91,6 +93,17 @@ func _build_ui() -> void:
 	top_row.add_theme_constant_override("separation", 6)
 	right_col.add_child(top_row)
 
+	# In-Game Smartphone button (Vehicle Delivery, 12-City Fast Travel, Races & Police Tools!)
+	_phone_btn = Button.new()
+	_phone_btn.name = "PhoneButton"
+	_phone_btn.text = "الهاتف"
+	_phone_btn.focus_mode = Control.FOCUS_NONE
+	_phone_btn.add_theme_font_override("font", ARABIC_FONT)
+	_phone_btn.add_theme_font_size_override("font_size", 13)
+	_phone_btn.add_theme_color_override("font_color", Color(0.95, 0.99, 1.0))
+	_phone_btn.add_theme_stylebox_override("normal", _make_glass_style(Color(0.10, 0.34, 0.56, 0.88), Color(0.36, 0.84, 1.0, 0.65), 10))
+	_phone_btn.pressed.connect(func() -> void: EventBus.phone_toggle_requested.emit())
+	top_row.add_child(_phone_btn)
 	# Interactive Time-of-Day pill button (shows HH:MM + lets user tap to toggle Sunset/Night/Day!)
 	_clock_btn = Button.new()
 	_clock_btn.name = "ClockButton"
@@ -228,6 +241,10 @@ func _build_ui() -> void:
 	debug_perf_hud = DebugPerfHUD.new()
 	debug_perf_hud.name = "DebugPerfHUD"
 	add_child(debug_perf_hud)
+	# 6. In-Game Smartphone Overlay (Vehicle Delivery, Cities, Races & Police Tools)
+	smartphone = SmartphoneOverlay.new()
+	smartphone.name = "SmartphoneOverlay"
+	add_child(smartphone)
 
 func _connect_signals() -> void:
 	EventBus.cash_changed.connect(_on_cash_changed)

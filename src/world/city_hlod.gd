@@ -30,6 +30,7 @@ func build() -> void:
 	_build_skyline_multimesh(d.get("buildings", []) as Array)
 	_build_water_layer(d.get("water", []) as Array)
 	_build_park_layer(d.get("parks", []) as Array)
+	_build_biome_zones(d.get("biome_zones", []) as Array)
 
 func _build_skyline_multimesh(bldgs: Array) -> void:
 	if bldgs.is_empty():
@@ -69,7 +70,7 @@ func _build_skyline_multimesh(bldgs: Array) -> void:
 	# Visible ONLY in the mid-to-far horizon so close detailed streamed chunks replace HLOD cleanly!
 	_hlod_mmi.visibility_range_begin = 240.0
 	_hlod_mmi.visibility_range_begin_margin = 35.0
-	_hlod_mmi.visibility_range_end = 1550.0
+	_hlod_mmi.visibility_range_end = 2650.0
 	_hlod_mmi.visibility_range_end_margin = 80.0
 	_hlod_mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	add_child(_hlod_mmi)
@@ -104,7 +105,7 @@ func _build_water_layer(waters: Array) -> void:
 			mm.set_instance_transform(i, Transform3D(basis, Vector3(x1, -0.02, z1)))
 
 	var water_mat: StandardMaterial3D = StandardMaterial3D.new()
-	water_mat.albedo_color = Color(0.11, 0.34, 0.48, 0.92)
+	water_mat.albedo_color = Color(0.08, 0.44, 0.62, 0.94)
 	water_mat.roughness = 0.12
 	water_mat.metallic = 0.22
 	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
@@ -144,3 +145,31 @@ func set_visibility_distance(dist_begin: float, dist_end: float) -> void:
 
 func get_hlod_building_count() -> int:
 	return _hlod_count
+
+func _build_biome_zones(zones: Array) -> void:
+	if zones.is_empty():
+		return
+	var colors: Dictionary = {
+		"beach_sand":    Color(0.86, 0.78, 0.56),
+		"desert_sand":   Color(0.84, 0.70, 0.46),
+		"airport_apron": Color(0.32, 0.34, 0.38),
+		"circuit_lawn":  Color(0.20, 0.46, 0.22),
+		"stunt_plaza":   Color(0.46, 0.46, 0.48),
+	}
+	for i: int in range(zones.size()):
+		var z: Array = zones[i] as Array
+		if z.size() < 5:
+			continue
+		var kind: String = String(z[4])
+		var mi: MeshInstance3D = MeshInstance3D.new()
+		mi.name = "Biome_%s_%d" % [kind, i]
+		var box: BoxMesh = BoxMesh.new()
+		box.size = Vector3(float(z[2]), 0.04, float(z[3]))
+		mi.mesh = box
+		var mat: StandardMaterial3D = StandardMaterial3D.new()
+		mat.albedo_color = colors.get(kind, Color(0.5, 0.5, 0.5)) as Color
+		mat.roughness = 0.90 if kind != "airport_apron" else 0.78
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = Vector3(float(z[0]), -0.015, float(z[1]))
+		add_child(mi)

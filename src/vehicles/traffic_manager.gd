@@ -22,6 +22,8 @@ var _wanted_stars: int = 0
 var _max_streamed_parked: int = 12
 var _streamed_parked_count: int = 0
 var _spawn_seed: int = 7
+var _swat_escalation_level: int = 0
+var _delivered_vehicles: Array[RaycastVehicle] = []
 
 func setup(starter_vehicle: RaycastVehicle) -> void:
 	_all_vehicles.clear()
@@ -45,6 +47,24 @@ func setup(starter_vehicle: RaycastVehicle) -> void:
 		["ParkedFireEngine",   "fire_engine",   Color.WHITE,             Vector3(-38.0, 0.08, 28.0), 0.0],
 		["ParkedFoodTruck",    "food_truck",    Color.WHITE,             Vector3(28.0, 0.08, 34.0), 180.0],
 		["ParkedHotHatch",     "hot_hatchback", Color(0.12, 0.42, 0.62), Vector3(-24.0, 0.08, -32.0), 0.0],
+		# v0.13.0 Mega-World Showcase Fleet (Hub Bikes/Supercars, Airport Jets/Helis, Marina Boats, Police SWAT, Stunts!)
+		["HubSportBike",       "moto_sport",    Color.WHITE, Vector3(9.5, 0.08, 12.5), 0.0],
+		["HubSupercarRed",     "supercar_red",  Color.WHITE, Vector3(-11.5, 0.08, 13.0), 0.0],
+		["HubPoliceBike",      "moto_police",   Color.WHITE, Vector3(198.0, 0.08, -155.0), 0.0],
+		["PoliceHQ_SWAT4x4",   "swat_tactical_4x4", Color.WHITE, Vector3(212.0, 0.08, -152.0), 0.0],
+		["PoliceHQ_SWAT8x8",   "swat_heavy_8x8",    Color.WHITE, Vector3(230.0, 0.08, -152.0), 0.0],
+		["Hospital_RescueHeli","air_police_heli",   Color.WHITE, Vector3(-175.0, 0.45, -235.0), 0.0],
+		["Airport_FighterJet", "air_fighter_jet",   Color.WHITE, Vector3(1445.0, 0.35, -360.0), 0.0],
+		["Airport_BizJet",     "air_business_jet",  Color.WHITE, Vector3(1445.0, 0.35, -180.0), 0.0],
+		["Airport_Heli",       "air_turbine_heli",  Color.WHITE, Vector3(1445.0, 0.35, -40.0), 0.0],
+		["Marina_LuxuryYacht", "boat_yacht",        Color.WHITE, Vector3(1740.0, 0.12, 1140.0), 180.0],
+		["Marina_RaceBoat",    "boat_racer",        Color.WHITE, Vector3(1690.0, 0.12, 1180.0), 180.0],
+		["Beach_JetSki_1",     "boat_jetski",       Color.WHITE, Vector3(70.0, 0.12, 1365.0), 180.0],
+		["Beach_RescueBoat",   "boat_rescue",       Color.WHITE, Vector3(-80.0, 0.12, 1375.0), 180.0],
+		["Stunt_DirtBike",     "moto_dirt",         Color.WHITE, Vector3(-1430.0, 0.08, 315.0), 0.0],
+		["Circuit_AquaSuper",  "supercar_aqua",     Color.WHITE, Vector3(-1460.0, 0.08, -756.0), 90.0],
+		["Circuit_TrackSuper", "supercar_orange",   Color.WHITE, Vector3(-1442.0, 0.08, -756.0), 90.0],
+		["Desert_SWATBuggy",   "swat_buggy",        Color.WHITE, Vector3(22.0, 0.08, -1380.0), 0.0],
 	]
 	for spec: Array in parked_specs:
 		_create_vehicle(String(spec[0]), String(spec[1]), spec[2] as Color, spec[3] as Vector3, float(spec[4]), false)
@@ -169,6 +189,10 @@ func _prune_freed_vehicles() -> void:
 
 func _on_wanted_level_changed(stars: int, _heat: float) -> void:
 	_wanted_stars = stars
+	if stars == 0:
+		_swat_escalation_level = 0
+	else:
+		_check_police_escalation(stars)
 	for ag: TrafficAgent in _agents:
 		if ag.is_police and is_instance_valid(ag.vehicle):
 			ag.vehicle.set_pursuit_mode(stars >= 1)
@@ -385,3 +409,55 @@ func get_first_ai_vehicle() -> RaycastVehicle:
 		if is_instance_valid(ag.vehicle) and ag.vehicle.is_ai_controlled():
 			return ag.vehicle
 	return null
+
+func _check_police_escalation(stars: int) -> void:
+	var target: Node3D = GameManager.active_vehicle if GameManager.is_driving() else GameManager.active_player
+	if target == null or not is_instance_valid(target):
+		return
+	var tpos: Vector3 = target.global_position
+	if stars >= 3 and _swat_escalation_level < 3:
+		_swat_escalation_level = 3
+		_spawn_pursuit_unit("EscalationMotoPolice", "moto_police", tpos + Vector3(48.0, 0.12, -32.0), 82.0)
+		EventBus.notification_toast.emit("تحذير 3★: دراجات الشرطة السريعة انضمت للمطاردة!", Color(0.32, 0.72, 1.0))
+	if stars >= 4 and _swat_escalation_level < 4:
+		_swat_escalation_level = 4
+		_spawn_pursuit_unit("EscalationSWAT4x4", "swat_tactical_4x4", tpos + Vector3(-56.0, 0.14, 38.0), 76.0)
+		EventBus.notification_toast.emit("تحذير 4★: مدرعات SWAT التكتيكية تطاردك!", Color(1.0, 0.56, 0.18))
+	if stars >= 5 and _swat_escalation_level < 5:
+		_swat_escalation_level = 5
+		_spawn_pursuit_unit("EscalationSWAT8x8", "swat_heavy_8x8", tpos + Vector3(62.0, 0.16, 48.0), 70.0)
+		EventBus.notification_toast.emit("تحذير 5★: قوات النخبة الثقيلة 8×8 في الموقع!", Color(1.0, 0.22, 0.22))
+
+func _spawn_pursuit_unit(nm: String, arch: String, pos: Vector3, cruise_kmh: float) -> void:
+	var clamped: Vector3 = Vector3(clampf(pos.x, -1920.0, 1920.0), pos.y, clampf(pos.z, -1920.0, 1920.0))
+	var v: RaycastVehicle = _create_vehicle(nm + "_" + str(Time.get_ticks_msec() % 9999), arch, Color.WHITE, clamped, 0.0, true)
+	v.set_pursuit_mode(true)
+	var ag: TrafficAgent = TrafficAgent.new()
+	ag.vehicle = v
+	ag.route = PackedVector3Array([clamped, clamped + Vector3(120.0, 0.0, 0.0), clamped + Vector3(120.0, 0.0, 120.0)])
+	ag.wp_index = 0
+	ag.cruise_kmh = cruise_kmh
+	ag.is_police = true
+	_agents.append(ag)
+
+func deliver_vehicle(archetype: String, near_pos: Vector3, heading_yaw: float) -> RaycastVehicle:
+	if not VehicleCatalog.MODEL_PATHS.has(archetype):
+		return null
+	# Keep at most 4 smartphone-delivered vehicles alive so RAM stays crisp on mobile!
+	while _delivered_vehicles.size() >= 4:
+		var old_v: RaycastVehicle = _delivered_vehicles.pop_front()
+		if is_instance_valid(old_v) and GameManager.active_vehicle != old_v:
+			_all_vehicles.erase(old_v)
+			old_v.queue_free()
+	var vc: String = VehicleCatalog.get_vehicle_class(archetype)
+	var fwd: Vector3 = Vector3(-sin(heading_yaw), 0.0, -cos(heading_yaw))
+	var spawn_pos: Vector3 = near_pos + fwd * (10.5 if vc == "aircraft" else 7.5)
+	spawn_pos.y = 0.22 if vc == "aircraft" else 0.12
+	if vc == "boat" and not SpecialVehiclePhysics.is_in_water_zone(spawn_pos):
+		# Auto-place boats neatly in the Riviera Ocean right off the Beach Pier!
+		spawn_pos = Vector3(clampf(near_pos.x, -900.0, 900.0), 0.14, 1370.0)
+	spawn_pos.x = clampf(spawn_pos.x, -1940.0, 1940.0)
+	spawn_pos.z = clampf(spawn_pos.z, -1940.0, 1940.0)
+	var v: RaycastVehicle = _create_vehicle("Delivered_%s_%d" % [archetype, Time.get_ticks_msec() % 10000], archetype, Color.WHITE, spawn_pos, rad_to_deg(heading_yaw), false)
+	_delivered_vehicles.append(v)
+	return v

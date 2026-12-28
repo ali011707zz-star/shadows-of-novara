@@ -7,7 +7,9 @@ extends Control
 
 const ARABIC_FONT: FontFile = preload("res://src/assets/fonts/IBMPlexSansArabic-SemiBold.ttf")
 const MANIFEST_PATH: String = "res://src/world/data/city_manifest.json"
-const WORLD_HALF: float = 1024.0
+var _world_half: float = 2048.0
+var _grid_dim: int = 16
+var _biome_zones: Array = []
 
 var _traffic_manager: Node3D = null
 var _map_canvas: Control = null
@@ -55,6 +57,9 @@ func _load_manifest() -> void:
 		_map_parks = d.get("map_parks", []) as Array
 		_map_water = d.get("map_water", []) as Array
 		_landmarks = d.get("landmarks", []) as Array
+		_biome_zones = d.get("biome_zones", []) as Array
+		_world_half = float(d.get("half_world", 2048.0))
+		_grid_dim = int(d.get("grid_dim", 16))
 
 func bind_traffic_manager(tm: Node3D) -> void:
 	_traffic_manager = tm
@@ -76,7 +81,7 @@ func close_map() -> void:
 	visible = false
 
 func select_world_point(world_pos: Vector3) -> void:
-	var clamped: Vector3 = Vector3(clampf(world_pos.x, -940.0, 940.0), 0.2, clampf(world_pos.z, -940.0, 940.0))
+	var clamped: Vector3 = Vector3(clampf(world_pos.x, -(_world_half - 80.0), _world_half - 80.0), 0.2, clampf(world_pos.z, -(_world_half - 80.0), _world_half - 80.0))
 	_selected_pos = clamped
 	_has_selected = true
 	EventBus.custom_waypoint_set.emit(clamped)
@@ -228,15 +233,15 @@ func _get_map_rect() -> Rect2:
 	return Rect2((sz - Vector2(side, side)) * 0.5, Vector2(side, side))
 
 func _world_to_canvas(wp: Vector3, rect: Rect2) -> Vector2:
-	var u: float = (wp.x + WORLD_HALF) / (WORLD_HALF * 2.0)
-	var v: float = (wp.z + WORLD_HALF) / (WORLD_HALF * 2.0)
+	var u: float = (wp.x + _world_half) / (_world_half * 2.0)
+	var v: float = (wp.z + _world_half) / (_world_half * 2.0)
 	return rect.position + Vector2(u * rect.size.x, v * rect.size.y)
 
 func _canvas_to_world(cp: Vector2, rect: Rect2) -> Vector3:
 	var u: float = clampf((cp.x - rect.position.x) / maxf(rect.size.x, 1.0), 0.04, 0.96)
 	var v: float = clampf((cp.y - rect.position.y) / maxf(rect.size.y, 1.0), 0.04, 0.96)
-	var wx: float = u * (WORLD_HALF * 2.0) - WORLD_HALF
-	var wz: float = v * (WORLD_HALF * 2.0) - WORLD_HALF
+	var wx: float = u * (_world_half * 2.0) - _world_half
+	var wz: float = v * (_world_half * 2.0) - _world_half
 	return Vector3(wx, 0.2, wz)
 
 func _on_map_gui_input(event: InputEvent) -> void:
@@ -266,8 +271,8 @@ func _on_draw_map() -> void:
 	_map_canvas.draw_rect(rect, Color(0.10, 0.13, 0.18, 1.0), true)
 
 	# 8x8 Chunk subtle grid lines so player feels the vast 2x2 km scale
-	for i: int in range(1, 8):
-		var frac: float = float(i) / 8.0
+	for i: int in range(1, _grid_dim):
+		var frac: float = float(i) / float(_grid_dim)
 		_map_canvas.draw_line(rect.position + Vector2(rect.size.x * frac, 0.0), rect.position + Vector2(rect.size.x * frac, rect.size.y), Color(1.0, 1.0, 1.0, 0.05), 1.0)
 		_map_canvas.draw_line(rect.position + Vector2(0.0, rect.size.y * frac), rect.position + Vector2(rect.size.x, rect.size.y * frac), Color(1.0, 1.0, 1.0, 0.05), 1.0)
 
@@ -276,12 +281,21 @@ func _on_draw_map() -> void:
 		var p: Array = p_var as Array
 		_draw_zone(rect, Vector2(float(p[0]) - float(p[2]) * 0.5, float(p[1]) - float(p[3]) * 0.5), Vector2(float(p[2]), float(p[3])), Color(0.16, 0.42, 0.24, 0.85))
 
-	# Spree-inspired Waterways
+	# Biome Zones (Golden Desert, Riviera Beach, Airport Tarmac, Race Circuit, Stunt Plaza)
+	for bz_var: Variant in _biome_zones:
+		var bz: Array = bz_var as Array
+		var kind: String = String(bz[4])
+		var bcol: Color = Color(0.42, 0.36, 0.24, 0.55) if kind == "desert_sand" else (Color(0.68, 0.58, 0.34, 0.65) if kind == "beach_sand" else (Color(0.24, 0.26, 0.30, 0.72) if kind == "airport_apron" else Color(0.18, 0.36, 0.22, 0.62)))
+		_draw_zone(rect, Vector2(float(bz[0]) - float(bz[2]) * 0.5, float(bz[1]) - float(bz[3]) * 0.5), Vector2(float(bz[2]), float(bz[3])), bcol)
+	# Waterways, Bay Channel & Southern Ocean
 	for w_var: Variant in _map_water:
 		var w: Array = w_var as Array
-		var a: Vector2 = _world_to_canvas(Vector3(float(w[0]), 0.0, float(w[1])), rect)
-		var b: Vector2 = _world_to_canvas(Vector3(float(w[2]), 0.0, float(w[3])), rect)
-		_map_canvas.draw_line(a, b, Color(0.12, 0.48, 0.68, 0.90), 5.0, true)
+		if w.size() >= 5 and float(w[4]) == 0.0 and float(w[2]) >= 100.0:
+			_draw_zone(rect, Vector2(float(w[0]) - float(w[2]) * 0.5, float(w[1]) - float(w[3]) * 0.5), Vector2(float(w[2]), float(w[3])), Color(0.08, 0.42, 0.62, 0.92))
+		else:
+			var a: Vector2 = _world_to_canvas(Vector3(float(w[0]), 0.0, float(w[1])), rect)
+			var b: Vector2 = _world_to_canvas(Vector3(float(w[2]), 0.0, float(w[3])), rect)
+			_map_canvas.draw_line(a, b, Color(0.12, 0.48, 0.68, 0.90), 5.0, true)
 
 	# Real 2x2 km Berlin-derived Novara Road Network
 	for r_var: Variant in _map_roads:

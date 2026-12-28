@@ -6,6 +6,7 @@ extends RefCounted
 ## plus 12 ultra-lightweight low-poly LOD proxy models (~99 KB each) for distant traffic!
 
 const V_BASE: String = "res://src/assets/cc_by/vinish_vehicles/"
+const M_BASE: String = "res://src/assets/cc_by/mega_vehicles/"
 const LP_BASE: String = "res://src/assets/cc_by/vinish_lowpoly/"
 
 const MODEL_PATHS: Dictionary = {
@@ -51,6 +52,34 @@ const MODEL_PATHS: Dictionary = {
 	"show_semi":            V_BASE + "chrome-show-semi.glb",
 	# Legacy civic classic (preserved CC BY 4.0)
 	"classic_muscle":       "res://src/assets/cc_by/parked_cars/muscle.glb",
+	# v0.13.0 Mega-World Supercars & Street Racers (CC BY 4.0)
+	"supercar_aqua":        M_BASE + "supercar_aqua.glb",
+	"supercar_red":         M_BASE + "supercar_red.glb",
+	"supercar_orange":      M_BASE + "supercar_orange.glb",
+	"supercar_pearl":       M_BASE + "supercar_pearl.glb",
+	"street_drag_black":    M_BASE + "street_drag_black.glb",
+	"street_hotrod_purple": M_BASE + "street_hotrod_purple.glb",
+	# v0.13.0 Motorcycles (including Police Patrol Bike!)
+	"moto_sport":           M_BASE + "moto_sport.glb",
+	"moto_police":          M_BASE + "moto_police.glb",
+	"moto_dirt":            M_BASE + "moto_dirt.glb",
+	"moto_chopper":         M_BASE + "moto_chopper.glb",
+	"moto_scooter":         M_BASE + "moto_scooter.glb",
+	# v0.13.0 SWAT & Tactical Police 4-5 Star Pursuit Fleet
+	"swat_tactical_4x4":    M_BASE + "swat_tactical_4x4.glb",
+	"swat_heavy_8x8":       M_BASE + "swat_heavy_8x8.glb",
+	"swat_buggy":           M_BASE + "swat_buggy.glb",
+	"swat_troop_6x6":       M_BASE + "swat_troop_6x6.glb",
+	# v0.13.0 Drivable Boats & Jet Skis (Ocean & Marina!)
+	"boat_yacht":           M_BASE + "boat_yacht.glb",
+	"boat_rescue":          M_BASE + "boat_rescue.glb",
+	"boat_jetski":          M_BASE + "boat_jetski.glb",
+	"boat_racer":           M_BASE + "boat_racer.glb",
+	# v0.13.0 Flyable Helicopters & Aircraft (Airport & Helipad!)
+	"air_police_heli":      M_BASE + "air_police_heli.glb",
+	"air_turbine_heli":     M_BASE + "air_turbine_heli.glb",
+	"air_business_jet":     M_BASE + "air_business_jet.glb",
+	"air_fighter_jet":      M_BASE + "air_fighter_jet.glb",
 }
 
 const LOWPOLY_LOD_PATHS: Dictionary = {
@@ -127,6 +156,29 @@ const PROMPT_LABELS: Dictionary = {
 	"tow_truck":            "قيادة شاحنة السحب",
 	"dump_truck":           "قيادة الشاحنة القلابة",
 	"show_semi":            "قيادة الشاحنة الثقيلة",
+	"supercar_aqua":        "قيادة سوبركار أكوا",
+	"supercar_red":         "قيادة السوبركار الحمراء",
+	"supercar_orange":      "قيادة سوبركار الحلبات",
+	"supercar_pearl":       "قيادة السوبركار الكهربائية",
+	"street_drag_black":    "قيادة كوبيه الدراج السوداء",
+	"street_hotrod_purple": "قيادة الهوت رود الرياضية",
+	"moto_sport":           "قيادة دراجة السباق",
+	"moto_police":          "قيادة دراجة الشرطة",
+	"moto_dirt":            "قيادة الدراجة الصحراوية",
+	"moto_chopper":         "قيادة دراجة التشوپر",
+	"moto_scooter":         "قيادة سكوتر المدينة",
+	"swat_tactical_4x4":    "قيادة مدرعة SWAT التكتيكية",
+	"swat_heavy_8x8":       "قيادة شاحنة SWAT الثقيلة 8×8",
+	"swat_buggy":           "قيادة باغي الصحراء العسكري",
+	"swat_troop_6x6":       "قيادة ناقلة SWAT السداسية",
+	"boat_yacht":           "قيادة اليخت الفاخر",
+	"boat_rescue":          "قيادة قارب خفر السواحل",
+	"boat_jetski":          "قيادة الجت سكي السريع",
+	"boat_racer":           "قيادة قارب السباق البحري",
+	"air_police_heli":      "قيادة مروحية الشرطة والإنقاذ",
+	"air_turbine_heli":     "قيادة المروحية السريعة",
+	"air_business_jet":     "قيادة الطائرة الخاصة",
+	"air_fighter_jet":      "قيادة الطائرة المقاتلة النفاثة",
 }
 
 const VEHICLE_CATEGORIES: Dictionary = {
@@ -143,6 +195,12 @@ const VEHICLE_CATEGORIES: Dictionary = {
 	"taxi": "taxi",
 	"camper_van": "van", "food_truck": "van", "school_bus": "bus",
 	"box_truck": "truck", "tow_truck": "truck", "dump_truck": "truck", "show_semi": "truck",
+	"supercar_aqua": "supercar", "supercar_red": "supercar", "supercar_orange": "supercar", "supercar_pearl": "supercar",
+	"street_drag_black": "muscle", "street_hotrod_purple": "muscle",
+	"moto_sport": "motorcycle", "moto_police": "motorcycle", "moto_dirt": "motorcycle", "moto_chopper": "motorcycle", "moto_scooter": "motorcycle",
+	"swat_tactical_4x4": "swat", "swat_heavy_8x8": "swat", "swat_buggy": "swat", "swat_troop_6x6": "swat",
+	"boat_yacht": "boat", "boat_rescue": "boat", "boat_jetski": "boat", "boat_racer": "boat",
+	"air_police_heli": "aircraft", "air_turbine_heli": "aircraft", "air_business_jet": "aircraft", "air_fighter_jet": "aircraft",
 }
 
 const DISTRICT_POOLS: Dictionary = {
@@ -153,7 +211,13 @@ const DISTRICT_POOLS: Dictionary = {
 	"marina":      ["luxury_convertible", "beach_speedster", "riviera_speedster", "sports_roadster", "sixties_gt", "seventies_conv", "grand_fin_conv", "fifties_roadster"],
 	"parkland":    ["camper_van", "luxury_suv", "electric_roadster", "retro_city", "food_truck", "taxi", "sedan"],
 	"suburbs":     ["luxury_suv", "crew_pickup", "sedan", "retro_city", "boxy_offroader", "school_bus", "hatch"],
-	"highway":     ["supercar", "grand_tourer", "muscle", "track_barchetta", "police", "show_semi", "desert_pickup", "luxury_saloon"],
+	"highway":     ["supercar", "grand_tourer", "muscle", "track_barchetta", "police", "show_semi", "desert_pickup", "luxury_saloon", "supercar_aqua", "supercar_red"],
+	"beach_riviera": ["luxury_convertible", "beach_speedster", "riviera_speedster", "supercar_aqua", "moto_scooter", "moto_sport", "sports_roadster", "camper_van"],
+	"airport":       ["luxury_saloon", "vip_van", "taxi", "supercar_pearl", "police", "box_truck"],
+	"drift_harbor":  ["street_drag_black", "street_hotrod_purple", "muscle", "supercar_orange", "moto_sport", "tow_truck"],
+	"race_circuit":  ["supercar_orange", "supercar_red", "supercar_aqua", "supercar_pearl", "track_barchetta", "supercar"],
+	"stunt_park":    ["moto_dirt", "moto_sport", "swat_buggy", "desert_pickup", "street_hotrod_purple", "muscle"],
+	"desert_city":   ["desert_pickup", "boxy_offroader", "swat_buggy", "moto_dirt", "luxury_suv", "camper_van"],
 }
 
 const HATCH_COLORS: Array[Color] = [
@@ -199,7 +263,16 @@ static func has_visible_interior(archetype: String) -> bool:
 	return archetype == "hatch" or archetype == "sedan" or get_category(archetype) == "convertible"
 
 static func is_emergency(archetype: String) -> bool:
-	return archetype == "police" or archetype == "ambulance" or archetype == "fire_engine"
+	return archetype == "police" or archetype == "ambulance" or archetype == "fire_engine" or archetype == "moto_police" or archetype == "air_police_heli" or get_category(archetype) == "swat"
+
+static func get_vehicle_class(archetype: String) -> String:
+	var cat: String = get_category(archetype)
+	if cat in ["motorcycle", "boat", "aircraft", "swat"]:
+		return cat
+	return "car"
+
+static func is_jet_aircraft(archetype: String) -> bool:
+	return archetype == "air_business_jet" or archetype == "air_fighter_jet"
 
 static func create_config(archetype: String) -> VehicleConfig:
 	var cfg: VehicleConfig = VehicleConfig.new()
@@ -342,6 +415,57 @@ static func create_config(archetype: String) -> VehicleConfig:
 			cfg.max_lateral_force = 13500.0
 			cfg.rolling_drag = 0.88
 			cfg.aero_drag = 0.42
+		"motorcycle":
+			cfg.mass_kg = 540.0
+			cfg.center_of_mass = Vector3(0.0, 0.22, 0.02)
+			cfg.wheel_radius = 0.34
+			cfg.suspension_rest_dist = 0.44
+			cfg.spring_strength = 18500.0
+			cfg.spring_damper = 2400.0
+			cfg.anti_roll_strength = 9500.0
+			cfg.engine_force = 3450.0 if archetype != "moto_scooter" else 2200.0
+			cfg.brake_force = 11500.0
+			cfg.reverse_force = 1400.0
+			cfg.max_speed_kmh = 192.0 if archetype in ["moto_sport", "moto_police"] else (156.0 if archetype == "moto_dirt" else 128.0)
+			cfg.max_reverse_kmh = 18.0
+			cfg.max_steer_deg = 38.0
+			cfg.high_speed_steer_factor = 0.26
+			cfg.steer_response = 6.8
+			cfg.front_grip = 9.4
+			cfg.rear_grip = 9.0
+			cfg.rear_handbrake_grip = 2.0
+			cfg.max_lateral_force = 6800.0
+			cfg.rolling_drag = 0.72
+			cfg.aero_drag = 0.28
+		"swat":
+			var heavy_swat: bool = archetype in ["swat_heavy_8x8", "swat_troop_6x6"]
+			cfg.mass_kg = 3100.0 if heavy_swat else 1950.0
+			cfg.center_of_mass = Vector3(0.0, 0.24, 0.04)
+			cfg.wheel_radius = 0.44 if heavy_swat else 0.38
+			cfg.suspension_rest_dist = 0.54 if heavy_swat else 0.48
+			cfg.spring_strength = 86000.0 if heavy_swat else 58000.0
+			cfg.spring_damper = 10400.0 if heavy_swat else 7200.0
+			cfg.anti_roll_strength = 34000.0 if heavy_swat else 22000.0
+			cfg.engine_force = 12800.0 if heavy_swat else 8600.0
+			cfg.brake_force = 36000.0 if heavy_swat else 25500.0
+			cfg.reverse_force = 6000.0
+			cfg.max_speed_kmh = 136.0 if heavy_swat else 166.0
+			cfg.max_reverse_kmh = 30.0
+			cfg.max_steer_deg = 33.0
+			cfg.high_speed_steer_factor = 0.24
+			cfg.steer_response = 5.2
+			cfg.front_grip = 9.0
+			cfg.rear_grip = 8.8
+			cfg.rear_handbrake_grip = 2.0
+			cfg.max_lateral_force = 19500.0
+			cfg.rolling_drag = 0.86
+			cfg.aero_drag = 0.42
+		"boat":
+			cfg.mass_kg = 2400.0 if archetype == "boat_yacht" else (620.0 if archetype == "boat_jetski" else 1350.0)
+			cfg.max_speed_kmh = 138.0 if archetype in ["boat_racer", "boat_jetski"] else 92.0
+		"aircraft":
+			cfg.mass_kg = 2600.0 if is_jet_aircraft(archetype) else 1850.0
+			cfg.max_speed_kmh = 265.0 if archetype == "air_fighter_jet" else (210.0 if archetype == "air_business_jet" else 165.0)
 		"emergency":
 			var is_fire: bool = archetype == "fire_engine"
 			cfg.mass_kg = 3200.0 if is_fire else (2100.0 if archetype == "ambulance" else 1460.0)

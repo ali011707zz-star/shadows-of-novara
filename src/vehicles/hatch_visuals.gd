@@ -55,6 +55,12 @@ static func setup(
 			swapped.name = "CarModel"
 			# All Vinish.dev & OVCS CC-BY models face +Z in raw GLB -> rotate 180 deg to -Z Godot forward!
 			swapped.rotation = Vector3(0.0, PI, 0.0)
+			if archetype == "boat_yacht":
+				swapped.scale = Vector3.ONE * 0.58
+			elif archetype in ["air_business_jet", "air_fighter_jet"]:
+				swapped.scale = Vector3.ONE * 0.78
+			elif archetype == "air_police_heli":
+				swapped.scale = Vector3.ONE * 0.85
 			car_model.name = "OldCarModel"
 			car_model.queue_free()
 			parent.add_child(swapped)
@@ -155,7 +161,8 @@ static func _setup_vinish_vehicle(
 		var mi: MeshInstance3D = node as MeshInstance3D
 		if mi.mesh == null:
 			continue
-		mi.visibility_range_end = 175.0
+		var vc: String = VehicleCatalog.get_vehicle_class(archetype)
+		mi.visibility_range_end = 520.0 if (vc == "aircraft" or vc == "boat") else 220.0
 		for s: int in range(mi.mesh.get_surface_count()):
 			var m: Material = mi.mesh.surface_get_material(s)
 			if not (m is StandardMaterial3D):
@@ -187,7 +194,7 @@ static func _setup_vinish_vehicle(
 				mi.set_surface_override_material(s, dup_h)
 				head_mats.append(dup_h)
 
-	if tail_mats.is_empty() or head_mats.is_empty():
+	if (tail_mats.is_empty() or head_mats.is_empty()) and not (VehicleCatalog.get_vehicle_class(archetype) in ["boat", "aircraft", "motorcycle"]):
 		var lamp_y: float = 0.72
 		var fz: float = 2.25
 		var rz: float = -2.25
@@ -202,7 +209,7 @@ static func _setup_vinish_vehicle(
 
 	# 4. Flashing Emergency Roof Lightbar for Police, Ambulance, Fire Engine!
 	if VehicleCatalog.is_emergency(archetype):
-		var bar_y: float = 1.62 if archetype == "police" else (2.52 if archetype == "ambulance" else 2.98)
+		var bar_y: float = 1.62 if archetype == "police" else (1.18 if archetype == "moto_police" else (2.15 if archetype == "air_police_heli" else (2.40 if VehicleCatalog.get_vehicle_class(archetype) == "swat" else (2.52 if archetype == "ambulance" else 2.98))))
 		var bar_z: float = 0.10 if archetype == "police" else 1.20
 		var red_m: StandardMaterial3D = _make_emissive(Color(0.95, 0.08, 0.08), Color(1.0, 0.08, 0.05), 3.6)
 		var blue_m: StandardMaterial3D = _make_emissive(Color(0.08, 0.32, 0.98), Color(0.10, 0.42, 1.0), 3.6)

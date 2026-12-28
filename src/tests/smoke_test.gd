@@ -444,6 +444,58 @@ func _run_tests() -> void:
 		gfx.call("apply_preset", "medium")
 		dbg_hud.call("toggle_overlay")
 
+	# 14. v0.13.0 4x4 km Novara Mega-World: Multi-City Real 3D Landmarks, 58 Vehicles, Boats/Aircraft/Motos, 36 Citizens, SWAT 5-Star & Smartphone
+	var eb_v13: Node = root.get_node("EventBus")
+	_assert_true(ground_box != null and ground_box.size.x >= 4090.0 and ground_box.size.z >= 4090.0, "4x4 km (4096m) Mega-World ground verified (%.0fm)" % ground_box.size.x)
+	var mani: Dictionary = streamer.call("get_manifest") as Dictionary
+	_assert_true(int(mani.get("total_chunks", 0)) == 256, "16x16 = 256 Mega-World chunks registered (actual=%d)" % int(mani.get("total_chunks", 0)))
+	_assert_true(int(mani.get("total_landmarks_3d", 0)) >= 100, "Mega-World contains >= 100 real 3D architectural GLB landmarks (actual=%d)" % int(mani.get("total_landmarks_3d", 0)))
+	_assert_true(int(vcat_script.call("get_archetype_count")) >= 58, "Mega-World VehicleCatalog hosts >= 58 verified CC BY 4.0 vehicles (actual=%d)" % int(vcat_script.call("get_archetype_count")))
+	_assert_true(String(vcat_script.call("get_vehicle_class", "moto_sport")) == "motorcycle" and String(vcat_script.call("get_vehicle_class", "boat_jetski")) == "boat" and String(vcat_script.call("get_vehicle_class", "air_fighter_jet")) == "aircraft" and String(vcat_script.call("get_vehicle_class", "swat_heavy_8x8")) == "swat", "All 4 special vehicle classes registered (motorcycle, boat, aircraft, swat)")
+	_assert_true((ped_mgr.call("get_pedestrians") as Array).size() >= 36, "Mega-World hosts >= 36 diverse animated citizens across all cities (actual=%d)" % (ped_mgr.call("get_pedestrians") as Array).size())
+	var mega_stops: Array = [
+		[Vector3(0.0, 0.1, 1215.0), "مدينة الشاطئ والملاهي"],
+		[Vector3(1415.0, 0.1, -220.0), "مطار نوفارا الدولي"],
+		[Vector3(-1440.0, 0.1, 300.0), "حديقة القفز والستنت"],
+		[Vector3(0.0, 0.1, -1380.0), "المدينة الصحراوية والأهرامات"],
+	]
+	for ms_var: Variant in mega_stops:
+		var ms: Array = ms_var as Array
+		var dest: Vector3 = ms[0] as Vector3
+		eb_v13.fast_travel_requested.emit(dest)
+		await process_frame
+		await physics_frame
+		var dname: String = String(streamer.call("get_district_at", dest))
+		var lm_cnt: int = int(streamer.call("get_loaded_landmark_count"))
+		_assert_true(dname == String(ms[1]) and lm_cnt >= 1, "Mega-World region '%s' loaded cleanly with real 3D landmarks (loaded=%d)" % [dname, lm_cnt])
+	var phone: Control = ow_hud.get_node_or_null("SmartphoneOverlay") as Control if ow_hud != null else null
+	_assert_true(phone != null and not phone.visible, "SmartphoneOverlay mounted & hidden by default")
+	if phone != null:
+		eb_v13.phone_toggle_requested.emit()
+		await process_frame
+		_assert_true(phone.visible, "SmartphoneOverlay toggles open cleanly")
+		eb_v13.phone_toggle_requested.emit()
+		await process_frame
+	eb_v13.fast_travel_requested.emit(Vector3(0.0, 0.1, 14.0))
+	await process_frame
+	var tm_v13: Node3D = arena.call("get_traffic_manager") as Node3D
+	var ws_v13: Node = arena.call("get_wanted_system") as Node
+	var pre_v_cnt: int = (tm_v13.call("get_all_vehicles") as Array).size()
+	eb_v13.vehicle_delivery_requested.emit("supercar_aqua")
+	await process_frame
+	_assert_true((tm_v13.call("get_all_vehicles") as Array).size() == pre_v_cnt + 1, "Smartphone delivered Supercar Aqua beside player")
+	eb_v13.vehicle_delivery_requested.emit("air_fighter_jet")
+	await process_frame
+	_assert_true((tm_v13.call("get_all_vehicles") as Array).size() == pre_v_cnt + 2, "Smartphone delivered Flyable Fighter Jet beside player")
+	var pre_ai: int = int(tm_v13.call("get_active_ai_count"))
+	eb_v13.crime_committed.emit(5, "اختبار قوات SWAT")
+	await process_frame
+	var post_ai: int = int(tm_v13.call("get_active_ai_count"))
+	_assert_true(post_ai >= pre_ai + 3, "5-Star Wanted Escalation dispatched Police Moto + SWAT 4x4 + SWAT 8x8 (ai %d -> %d)" % [pre_ai, post_ai])
+	eb_v13.wanted_clear_requested.emit()
+	await process_frame
+	_assert_true(int(ws_v13.call("get_stars")) == 0, "Smartphone police clear reset wanted stars to 0")
+
 	_finish()
 
 
@@ -578,7 +630,7 @@ func _bone_rot_range(anim: Animation, bone_name: String) -> float:
 
 func _finish() -> void:
 	if _failures.is_empty():
-		print("=== ALL v0.12.0 SMOKE TESTS PASSED ===")
+		print("=== ALL v0.13.0 MEGA-WORLD SMOKE TESTS PASSED ===")
 		quit(0)
 	else:
 		print("=== SMOKE TESTS FAILED (%d) ===" % _failures.size())

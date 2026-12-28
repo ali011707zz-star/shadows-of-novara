@@ -251,6 +251,19 @@ func _physics_process(delta: float) -> void:
 
 	var throttle_rate: float = 2.4 if absf(raw_throttle) > absf(_smoothed_throttle) else 6.0
 	_smoothed_throttle = move_toward(_smoothed_throttle, raw_throttle, throttle_rate * delta)
+	var v_class: String = VehicleCatalog.get_vehicle_class(archetype)
+	if v_class == "boat" or v_class == "aircraft":
+		var st_res: Dictionary = SpecialVehiclePhysics.step_boat(self, delta, _smoothed_throttle, raw_steer, handbrake_active, _is_driven, config.max_speed_kmh) if v_class == "boat" else SpecialVehiclePhysics.step_aircraft(self, delta, _smoothed_throttle, raw_steer, handbrake_active, _is_driven, VehicleCatalog.is_jet_aircraft(archetype), config.max_speed_kmh)
+		_visual_roll_rad = lerpf(_visual_roll_rad, float(st_res["visual_roll"]), minf(delta * 6.5, 1.0))
+		_visual_pitch_rad = lerpf(_visual_pitch_rad, float(st_res["visual_pitch"]), minf(delta * 6.5, 1.0))
+		if car_model != null:
+			car_model.transform.basis = _car_model_base_basis * Basis(Vector3.FORWARD, _visual_roll_rad) * Basis(Vector3.RIGHT, _visual_pitch_rad)
+		_grounded_wheels = 4
+		if _is_driven:
+			var sp_kmh: float = float(st_res["speed_kmh"])
+			EventBus.vehicle_telemetry_updated.emit(sp_kmh, _smoothed_throttle < -0.1, handbrake_active)
+			EventBus.vehicle_drivetrain_updated.emit(clampf(sp_kmh / maxf(config.max_speed_kmh, 1.0), 0.15, 1.0), 1 if sp_kmh < 60.0 else 4, 0.0)
+		return
 
 	var forward_dir: Vector3 = -global_transform.basis.z
 	var up_dir: Vector3 = global_transform.basis.y
@@ -581,6 +594,8 @@ func set_health_ratio(ratio: float) -> void:
 		_damage.call("set_health_ratio", _pending_health_ratio)
 
 func _update_distance_lod(delta: float) -> void:
+	if VehicleCatalog.get_vehicle_class(archetype) in ["boat", "aircraft", "motorcycle", "swat"]:
+		return
 	if _is_driven:
 		if _using_lowpoly_lod:
 			_set_lowpoly_lod_active(false)

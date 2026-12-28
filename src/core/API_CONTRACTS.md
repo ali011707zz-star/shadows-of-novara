@@ -60,3 +60,9 @@ This document defines the cross-system signal contracts exposed by the `EventBus
 ### GraphicsSettings (`res://src/systems/graphics_settings.gd`) & DebugPerfHUD (`res://src/ui/debug_perf_hud.gd`)
 - `GraphicsSettings.apply_preset(preset_name: String)` (`"low"`, `"medium"`, `"high"`)
 - `DebugPerfHUD.toggle_overlay() -> void`
+
+### v0.13.0 Mega-World Smartphone & Activities Signals
+- `phone_toggle_requested()` — Toggles `SmartphoneOverlay`
+- `vehicle_delivery_requested(archetype: String)` — Spawns any of the 58 `VehicleCatalog` vehicles near the player via `TrafficManager.deliver_vehicle()`
+- `race_challenge_requested(race_id: String)` — Starts a Mega-World GPS checkpoint race in `MissionManager`
+- `wanted_clear_requested()` — Clears active police pursuit via `WantedSystem`

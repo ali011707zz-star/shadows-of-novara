@@ -26,3 +26,11 @@
 - **Real-World Urban Layout Data (Berlin Mitte Derived)** — [OpenStreetMap](https://www.openstreetmap.org/copyright)
   - License: **Open Database License (ODbL 1.0)** — © OpenStreetMap contributors.
   - Usage: Real 2 km × 2 km road topology, building footprints, LoD2 height estimates, parks, and river geometry transformed into the fictional city of Novara (no real-world brand names or logos retained).
+
+## Novara Mega-World Real 3D Cities, Landmarks & Expanded Vehicles (v0.13.0)
+- **Source**: [vinish.dev/free-3d-models](https://vinish.dev/free-3d-models) (Vinish.dev 3D Models — `locations.vinish.dev`, `vinish-characters.pages.dev`, `vinish-models.pages.dev`)
+- **License**: **CC BY 4.0** (Creative Commons Attribution 4.0 International)
+- **Packs Used**:
+  - `mega_buildings/`: Real 3D skyscrapers & urban blocks from `dubai-marina`, `berlin-gate-boulevard`, `paris-boulevard-arch`, `american-suburb-street`, `apartment-courtyard`, `high-street-shops`, `strip-mall`, `office-park`, `industrial-estate`, `marrakech-medina`, `amalfi-cliff-town`, `multi-storey-car-park`
+  - `mega_landmarks/`: Real 3D bridges, tunnels, airport, marina, beaches, fairground rides, luxury mall, shops, police/fire HQ, city hospital, resort hotel, stunt park, race circuit, drift docks, desert rally canyon & monuments from `transport-scenes`, `coast-and-water-scenes`, `town-and-suburb-scenes`, `public-place-scenes`, `racing-game-worlds`, `premium-fairground-rides`, `premium-luxury-mall`, `premium-city-shops`, `london-tower-bridge`, `cape-town-waterfront`, `cairo-giza-pyramids`
+  - `mega_vehicles/`: Motorcycles, SWAT tactical/heavy trucks, modern supercars, street racers, boats/jet skis, helicopters & jets from `premium-motorcycles`, `military-trucks-and-4x4s`, `premium-modern-supercars`, `premium-street-racing`, `premium-boats`, `premium-water-racers`, `premium-aircraft`

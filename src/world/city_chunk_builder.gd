@@ -39,7 +39,11 @@ var is_complete: bool = false
 var _stage: int = 0
 var _collider_body: StaticBody3D = null
 var _bldg_col_idx: int = 0
+var _landmark_idx: int = 0
+var _ramp_idx: int = 0
+var _landmarks_spawned: int = 0
 var _vis_range_end: float = 420.0
+var _asset_getter: Callable = Callable()
 
 static func _ensure_shared() -> void:
 	if _unit_box == null:
@@ -87,11 +91,12 @@ static func _ensure_shared() -> void:
 		_shared_bus_mat.roughness = 0.32
 		_shared_bus_mat.metallic = 0.35
 
-func _init(c: Vector2i, data: Dictionary, vis_end: float = 420.0) -> void:
+func _init(c: Vector2i, data: Dictionary, vis_end: float = 420.0, asset_getter: Callable = Callable()) -> void:
 	_ensure_shared()
 	coord = c
 	chunk_data = data
 	_vis_range_end = vis_end
+	_asset_getter = asset_getter
 	root = Node3D.new()
 	root.name = "Chunk_%d_%d" % [c.x, c.y]
 
@@ -120,7 +125,18 @@ func step_build(node_budget: int) -> int:
 		created += _build_building_colliders(maxi(node_budget - created, 8))
 		if _bldg_col_idx >= (chunk_data.get("buildings", []) as Array).size():
 			_stage = 4
-			is_complete = true
+		if created >= node_budget:
+			return created
+	if _stage == 4:
+		created += _build_real_landmarks(maxi(node_budget - created, 2))
+		if _landmark_idx >= (chunk_data.get("landmarks_3d", []) as Array).size():
+			_stage = 5
+		if created >= node_budget:
+			return created
+	if _stage == 5:
+		created += _build_stunt_ramps()
+		_stage = 6
+		is_complete = true
 	return created
 
 func _build_roads_and_sidewalks() -> int:
@@ -364,3 +380,36 @@ func set_visibility_end(vis_end: float) -> void:
 	for sm: ShaderMaterial in fade_materials:
 		sm.set_shader_parameter("dist_fade_start", vis_end * 0.72)
 		sm.set_shader_parameter("dist_fade_end", vis_end)
+
+func _build_real_landmarks(budget: int) -> int:
+	var items: Array = chunk_data.get("landmarks_3d", []) as Array
+	if items.is_empty():
+		return 0
+	var created: int = 0
+	if _collider_body == null:
+		_collider_body = StaticBody3D.new()
+		_collider_body.name = "ChunkBuildingColliders"
+		_collider_body.collision_layer = 1
+		_collider_body.collision_mask = 0
+		root.add_child(_collider_body)
+		created += 1
+	var max_items: int = maxi(mini(budget / 2, 3), 1)
+	var limit: int = mini(_landmark_idx + max_items, items.size())
+	while _landmark_idx < limit:
+		var n: int = ChunkLandmarkSpawner.spawn_landmark_item(root, _collider_body, items[_landmark_idx] as Array, _vis_range_end, _asset_getter)
+		if n > 0:
+			_landmarks_spawned += 1
+			created += n
+		_landmark_idx += 1
+	return created
+
+func _build_stunt_ramps() -> int:
+	var ramps: Array = chunk_data.get("ramps", []) as Array
+	var created: int = 0
+	while _ramp_idx < ramps.size():
+		created += ChunkLandmarkSpawner.spawn_stunt_ramp(root, ramps[_ramp_idx] as Array)
+		_ramp_idx += 1
+	return created
+
+func get_landmark_count() -> int:
+	return _landmarks_spawned

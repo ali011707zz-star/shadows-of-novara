@@ -64,6 +64,8 @@ func setup(save_sys: SaveSystem, wanted_sys: WantedSystem) -> void:
 	_active_stage = 0
 	_build_checkpoint_beacon()
 	_activate_current_mission(true)
+	if not EventBus.race_challenge_requested.is_connected(_on_race_challenge_requested):
+		EventBus.race_challenge_requested.connect(_on_race_challenge_requested)
 
 func get_current_target_pos() -> Vector3:
 	if _beacon_root != null and _beacon_root.visible:
@@ -202,3 +204,22 @@ func _on_checkpoint_reached() -> void:
 		EventBus.mission_completed.emit("توصيل حر", reward)
 		EventBus.notification_toast.emit("تم تسليم الشحنة بنجاح! (+$%d)" % reward, Color(0.35, 0.94, 0.56))
 		_activate_current_mission(false)
+
+const MEGA_RACES: Dictionary = {
+	"beach_sprint": {"title": "سباق كورنيش الشاطئ السريع", "pos": Vector3(580.0, 0.2, 1200.0), "reward": 1200},
+	"circuit_gp":   {"title": "تحدي حلبة سباق نوفارا",     "pos": Vector3(-1450.0, 0.2, -160.0), "reward": 1800},
+	"desert_rally": {"title": "رالي الصحراء والأهرامات",    "pos": Vector3(740.0, 0.2, -1520.0), "reward": 2000},
+	"bridge_run":   {"title": "انطلاقة جسر نوفارا الكبير",  "pos": Vector3(0.0, 0.2, 1220.0), "reward": 1000},
+}
+
+func _on_race_challenge_requested(race_id: String) -> void:
+	if not MEGA_RACES.has(race_id):
+		return
+	var r: Dictionary = MEGA_RACES[race_id] as Dictionary
+	var target: Vector3 = r["pos"] as Vector3
+	if _beacon_root != null:
+		_beacon_root.global_position = target
+		_beacon_root.visible = true
+	EventBus.custom_waypoint_set.emit(target)
+	EventBus.mission_updated.emit(String(r["title"]), "انطلق بأقصى سرعة نحو خط النهاية الذهبي!", target, true)
+	EventBus.notification_toast.emit("بدأ التحدي: %s (جائزة $%d)!" % [String(r["title"]), int(r["reward"])], Color(1.0, 0.82, 0.20))
