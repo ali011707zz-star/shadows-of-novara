@@ -29,15 +29,13 @@ varying vec3 v_world_normal;
 varying vec3 v_local_pos;
 
 float bayer4(vec2 p) {
-	ivec2 ip = ivec2(mod(p, 4.0));
-	int idx = ip.y * 4 + ip.x;
-	const float m[16] = float[16](
-		0.0/16.0,  8.0/16.0,  2.0/16.0, 10.0/16.0,
-		12.0/16.0, 4.0/16.0, 14.0/16.0,  6.0/16.0,
-		3.0/16.0, 11.0/16.0,  1.0/16.0,  9.0/16.0,
-		15.0/16.0, 7.0/16.0, 13.0/16.0,  5.0/16.0
-	);
-	return m[idx];
+	vec2 fp = floor(mod(p, 4.0));
+	float x = fp.x;
+	float y = fp.y;
+	// Branchless 4x4 ordered dither (100% Mali/Adreno Vulkan & GLES3 safe, zero array indexing)
+	float b0 = mod(x, 2.0) * 8.0 + mod(y, 2.0) * 4.0;
+	float b1 = mod(floor(x * 0.5), 2.0) * 2.0 + mod(floor(y * 0.5), 2.0) * 1.0;
+	return (b0 + b1) / 16.0;
 }
 
 float hash21(vec2 p) {
@@ -110,7 +108,7 @@ void fragment() {
 		if (in_glass && !is_mullion) {
 			// Fresnel reflective glass + interior room depth shading
 			vec3 view_dir = normalize(CAMERA_POSITION_WORLD - v_world_pos);
-			float fresnel = pow(1.0 - max(dot(v_world_normal, view_dir), 0.0), 3.2);
+			float fresnel = pow(clamp(1.0 - max(dot(v_world_normal, view_dir), 0.0), 0.0001, 1.0), 3.2);
 			vec3 sky_refl = vec3(0.56, 0.68, 0.80);
 			vec3 interior = mix(window_color.rgb * 0.72, window_color.rgb * 1.38, cell_hash * 0.55);
 			// Dark window top recess AO (simulates 3D inset!)

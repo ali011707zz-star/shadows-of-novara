@@ -120,6 +120,9 @@ static func _resolve_packed(res_path: String, asset_getter: Callable) -> PackedS
 		res = load(res_path)
 	var packed: PackedScene = res as PackedScene
 	if packed != null:
+		if _packed_cache.size() >= 24:
+			var oldest: String = String(_packed_cache.keys()[0])
+			_packed_cache.erase(oldest)
 		_packed_cache[res_path] = packed
 	return packed
 

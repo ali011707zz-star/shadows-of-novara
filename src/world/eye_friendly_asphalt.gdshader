@@ -79,7 +79,8 @@ void fragment() {
 		// Subtle dark gutter strip along curb + realistic wheel-track polish in lanes
 		float gutter = 1.0 - smoothstep(0.0, 0.55, edge_dist);
 		col *= mix(1.0, 0.80, gutter);
-		float lane_track = exp(-pow((abs_x - half_w * 0.48) / 1.15, 2.0));
+		float _lt = (abs_x - half_w * 0.48) / 1.15;
+		float lane_track = exp(-_lt * _lt);
 		col *= mix(1.0, 0.90, lane_track * 0.75);
 		rough -= lane_track * 0.12;
 

@@ -7,7 +7,7 @@ config_version=5
 
 config/name="Shadows of Novara"
 config/description="3D Open-World Action-Adventure — Novara Mega-World (v0.14.0)"
-config/version="0.14.0"
+config/version="0.14.1"
 run/main_scene="res://src/world/test_arena.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 
@@ -98,8 +98,7 @@ anti_aliasing/quality/screen_space_aa=0
 [importer_defaults]
 
 texture={
-"compress/lossy_quality": 0.78,
-"compress/mode": 1,
+"compress/mode": 2,
 "mipmaps/generate": true,
-"process/size_limit": 1024
+"process/size_limit": 512
 }

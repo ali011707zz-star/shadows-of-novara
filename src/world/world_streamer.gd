@@ -70,7 +70,7 @@ func setup(vehicle_spawn_cb: Callable = Callable()) -> void:
 	_hlod.build()
 
 	# Pre-warm central hub chunks synchronously so initial frame around Salim's Garage is instant & complete!
-	ensure_area_loaded(Vector3.ZERO)
+	ensure_area_loaded(Vector3.ZERO, true)
 
 	# Kick off non-blocking background threaded loading of core vehicle & citizen GLBs via ResourceLoader!
 	request_threaded_asset("res://src/assets/cc_by/vinish_vehicles/police-pursuit-saloon.glb")
@@ -206,14 +206,15 @@ func get_district_at(world_pos: Vector3) -> String:
 
 ## Synchronously ensures the destination chunk and its immediate 4-neighbors are 100% loaded
 ## before Fast Travel teleports the player or vehicle!
-func ensure_area_loaded(world_pos: Vector3) -> void:
+func ensure_area_loaded(world_pos: Vector3, center_only: bool = false) -> void:
 	var center_c: Vector2i = world_to_chunk(world_pos)
 	_current_chunk = center_c
 	var immediate: Array[Vector2i] = [center_c]
-	for off: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-		var nc: Vector2i = center_c + off
-		if nc.x >= 0 and nc.x < grid_dim and nc.y >= 0 and nc.y < grid_dim:
-			immediate.append(nc)
+	if not center_only:
+		for off: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nc: Vector2i = center_c + off
+			if nc.x >= 0 and nc.x < grid_dim and nc.y >= 0 and nc.y < grid_dim:
+				immediate.append(nc)
 	for c: Vector2i in immediate:
 		if _loaded_chunks.has(c):
 			continue

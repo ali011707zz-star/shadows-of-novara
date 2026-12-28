@@ -74,12 +74,13 @@ void fragment() {
 	// Schlick Fresnel sky reflection
 	vec3 view_dir = normalize(CAMERA_POSITION_WORLD - v_world_pos);
 	float ndotv = clamp(dot(w_norm, view_dir), 0.0, 1.0);
-	float fresnel = 0.04 + 0.96 * pow(1.0 - ndotv, 4.2);
+	float fresnel = 0.04 + 0.96 * pow(max(1.0 - ndotv, 0.0001), 4.2);
 
 	vec3 water_col = mix(shallow_color, deep_color, depth_t);
 	// Subtle sunlit caustics shimmering in shallow turquoise water (Medium/High)
 	if (quality_level >= 1.0 && depth_t < 0.65) {
-		float caust = pow(clamp(1.0 - abs(n1 - n2) * 2.6, 0.0, 1.0), 3.0);
+		float _cv = clamp(1.0 - abs(n1 - n2) * 2.6, 0.0, 1.0);
+		float caust = _cv * _cv * _cv;
 		water_col += vec3(0.08, 0.16, 0.15) * caust * (1.0 - depth_t) * (1.0 - night_factor * 0.8);
 	}
 

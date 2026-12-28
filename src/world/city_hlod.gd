@@ -10,7 +10,7 @@ extends Node3D
 const HLOD_PATH: String = "res://src/world/data/city_hlod.json"
 const WATER_SHADER: Shader = preload("res://src/world/coastal_water.gdshader")
 const PBR_DIR: String = "res://src/assets/cc0/polyhaven_pbr/"
-const HIDDEN_XF: Transform3D = Transform3D(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO), Vector3(0.0, -500.0, 0.0))
+const HIDDEN_XF: Transform3D = Transform3D(Basis(Vector3(0.0001, 0.0, 0.0), Vector3(0.0, 0.0001, 0.0), Vector3(0.0, 0.0, 0.0001)), Vector3(0.0, -500.0, 0.0))
 
 const STYLE_COLORS: Dictionary = {
 	"glass_tower":     Color(0.32, 0.48, 0.64),
