@@ -79,6 +79,8 @@ func _ready() -> void:
 	center_of_mass = config.center_of_mass
 	linear_damp = 0.02
 	angular_damp = 0.85
+	contact_monitor = true
+	max_contacts_reported = 6
 	_rays = [ray_fl, ray_fr, ray_rl, ray_rr]
 	_wheelbase = maxf(absf(ray_fl.position.z - ray_rl.position.z), 1.8)
 	_half_track = maxf(absf(ray_fr.position.x - ray_fl.position.x) * 0.5, 0.6)
@@ -359,6 +361,7 @@ func _physics_process(delta: float) -> void:
 	car_model.transform.basis = Basis.from_euler(Vector3(_visual_pitch_rad, 0.0, _visual_roll_rad)) * _car_model_base_basis
 
 	_apply_stability_assist(handbrake_active)
+	_check_player_vehicle_impact()
 	var speed_sq: float = linear_velocity.length_squared()
 	if speed_sq > 0.1:
 		apply_central_force(-linear_velocity * sqrt(speed_sq) * config.aero_drag)
@@ -626,3 +629,42 @@ func _set_lowpoly_lod_active(use_lp: bool) -> void:
 		car_model.visible = not use_lp
 	if wheel_visuals_root != null and is_instance_valid(wheel_visuals_root):
 		wheel_visuals_root.visible = not use_lp
+
+
+## Detects physical front/side vehicle-to-player impacts (v0.16.0) when player is on foot.
+## Applies realistic deceleration recoil to the vehicle and delegates velocity-scaled pushback,
+## stagger/knockdown, cooldown deduplication & health damage to PlayerController.
+func _check_player_vehicle_impact() -> void:
+	if _is_driven:
+		return
+	var p: Node3D = GameManager.active_player
+	if p == null or not is_instance_valid(p) or GameManager.is_driving():
+		return
+	if p.has_method("is_in_vehicle") and bool(p.call("is_in_vehicle")):
+		return
+	if p.has_method("is_transitioning_vehicle") and bool(p.call("is_transitioning_vehicle")):
+		return
+	var spd: float = linear_velocity.length()
+	if spd < 1.2:
+		return
+	var local_p: Vector3 = to_local(p.global_position + Vector3.UP * 0.85)
+	var v_class: String = VehicleCatalog.get_vehicle_class(archetype)
+	var half_w: float = 0.58 if v_class == "motorcycle" else 1.22
+	var half_l: float = 1.35 if v_class == "motorcycle" else 2.48
+	if absf(local_p.x) <= half_w and absf(local_p.z) <= half_l and local_p.y >= -0.35 and local_p.y <= 2.15:
+		var push_n: Vector3 = p.global_position - global_position
+		push_n.y = 0.0
+		var v_dir: Vector3 = Vector3(linear_velocity.x, 0.0, linear_velocity.z)
+		if v_dir.length_squared() > 0.04:
+			push_n = (push_n.normalized() * 0.45 + v_dir.normalized() * 0.55).normalized()
+		elif push_n.length_squared() > 0.001:
+			push_n = push_n.normalized()
+		else:
+			push_n = (-global_transform.basis.z).normalized()
+		if p.has_method("apply_vehicle_impact"):
+			var applied: bool = bool(p.call("apply_vehicle_impact", self, linear_velocity, push_n))
+			if applied:
+				# Visible vehicle deceleration / recoil proportional to impact energy
+				var damp_mul: float = 0.76 if spd > 10.5 else (0.86 if spd > 4.8 else 0.95)
+				linear_velocity.x *= damp_mul
+				linear_velocity.z *= damp_mul

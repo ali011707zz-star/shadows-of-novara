@@ -52,3 +52,7 @@ signal phone_toggle_requested()
 signal vehicle_delivery_requested(archetype: String)
 signal race_challenge_requested(race_id: String)
 signal wanted_clear_requested()
+
+# v0.16.0 Player Health & Vehicle Impact Telemetry
+signal player_health_changed(health: float, max_health: float)
+signal player_vehicle_impact(tier: String, impact_speed_ms: float)

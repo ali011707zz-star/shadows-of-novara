@@ -40,6 +40,14 @@ var _jump_launch_timer: float = 0.0
 var _land_timer: float = 0.0
 var _was_on_floor: bool = true
 var _sprint_override: bool = false
+var _health: float = 100.0
+var _max_health: float = 100.0
+var _regen_delay: float = 0.0
+var _impact_stun_timer: float = 0.0
+var _impact_knockdown_timer: float = 0.0
+var _impact_count: int = 0
+var _last_impact_tier: String = "none"
+var _veh_impact_cooldowns: Dictionary = {}
 var _target_car: Node3D = null
 var _entry_door_pos: Vector3 = Vector3.ZERO
 var _entry_corner_pos: Vector3 = Vector3.ZERO
@@ -115,24 +123,43 @@ func _physics_process(delta: float) -> void:
 		_jump_launch_timer = 0.24
 		_play_animation("jump_start", 0.08, 1.45)
 
-	var input_vec: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var cam_basis: Basis = camera_pivot.get_flat_yaw_basis()
-	var move_dir: Vector3 = cam_basis.x * input_vec.x + cam_basis.z * input_vec.y
-	move_dir.y = 0.0
-	var analog_mag: float = minf(move_dir.length(), 1.0)
-	if move_dir.length_squared() > 1.0:
-		move_dir = move_dir.normalized()
+	_tick_impact_and_health(delta)
 
-	var sprinting: bool = _sprint_override or Input.is_action_pressed("sprint")
-	var target_speed: float = (sprint_speed if sprinting else walk_speed) * analog_mag
-	var desired_hvel: Vector3 = move_dir.normalized() * target_speed if move_dir.length_squared() > 0.0001 else Vector3.ZERO
 	var current_hvel: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
-	var rate: float = (acceleration if on_floor else air_acceleration) if desired_hvel.length_squared() > 0.001 else deceleration
-	var new_hvel: Vector3 = current_hvel.move_toward(desired_hvel, rate * delta)
+	var new_hvel: Vector3 = current_hvel
+	if _impact_knockdown_timer > 0.0 or _impact_stun_timer > 0.0:
+		var drag_rate: float = 11.5 if on_floor else 2.2
+		new_hvel = current_hvel.move_toward(Vector3.ZERO, drag_rate * delta)
+	else:
+		var input_vec: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+		var cam_basis: Basis = camera_pivot.get_flat_yaw_basis()
+		var move_dir: Vector3 = cam_basis.x * input_vec.x + cam_basis.z * input_vec.y
+		move_dir.y = 0.0
+		var analog_mag: float = minf(move_dir.length(), 1.0)
+		if move_dir.length_squared() > 1.0:
+			move_dir = move_dir.normalized()
+
+		var sprinting: bool = _sprint_override or Input.is_action_pressed("sprint")
+		var target_speed: float = (sprint_speed if sprinting else walk_speed) * analog_mag
+		var desired_hvel: Vector3 = move_dir.normalized() * target_speed if move_dir.length_squared() > 0.0001 else Vector3.ZERO
+		var rate: float = (acceleration if on_floor else air_acceleration) if desired_hvel.length_squared() > 0.001 else deceleration
+		new_hvel = current_hvel.move_toward(desired_hvel, rate * delta)
 	velocity.x = new_hvel.x
 	velocity.z = new_hvel.z
 	move_and_slide()
-	_update_visuals_and_animation(new_hvel, delta, on_floor)
+	_resolve_vehicle_slide_collisions()
+	if _impact_knockdown_timer > 0.0:
+		var kd_tilt: float = clampf(_impact_knockdown_timer / 0.75, 0.0, 1.0) * deg_to_rad(-62.0)
+		visual_root.rotation.x = lerpf(visual_root.rotation.x, kd_tilt, minf(12.0 * delta, 1.0))
+		visual_root.position.y = lerpf(visual_root.position.y, -0.32 * clampf(_impact_knockdown_timer / 0.75, 0.0, 1.0), minf(12.0 * delta, 1.0))
+		_play_animation("jump_land", 0.08, 0.65)
+	elif _impact_stun_timer > 0.0:
+		visual_root.rotation.x = lerpf(visual_root.rotation.x, deg_to_rad(-18.0), minf(12.0 * delta, 1.0))
+		visual_root.position.y = lerpf(visual_root.position.y, 0.0, minf(10.0 * delta, 1.0))
+		_play_animation("jump_land", 0.08, 1.05)
+	else:
+		visual_root.position.y = lerpf(visual_root.position.y, 0.0, minf(12.0 * delta, 1.0))
+		_update_visuals_and_animation(new_hvel, delta, on_floor)
 
 
 func start_vehicle_entry(vehicle: Node3D) -> void:
@@ -360,6 +387,10 @@ func reset_to_transform(spawn_transform: Transform3D) -> void:
 	_jump_buffer_timer = 0.0
 	_jump_launch_timer = 0.0
 	_land_timer = 0.0
+	_health = _max_health
+	_impact_stun_timer = 0.0
+	_impact_knockdown_timer = 0.0
+	_veh_impact_cooldowns.clear()
 	visible = true
 	collision_shape.set_deferred("disabled", false)
 	interaction_sensor.set_sensor_enabled(true)
@@ -478,3 +509,115 @@ func _on_exited_vehicle(vehicle: Node3D) -> void:
 	camera_pivot.set_yaw(vehicle.global_transform.basis.get_euler().y)
 	camera_pivot.set_active(true)
 	_play_animation("car_exit", 0.04, 1.38)
+
+
+func _tick_impact_and_health(delta: float) -> void:
+	if _impact_stun_timer > 0.0:
+		_impact_stun_timer = maxf(_impact_stun_timer - delta, 0.0)
+	if _impact_knockdown_timer > 0.0:
+		_impact_knockdown_timer = maxf(_impact_knockdown_timer - delta, 0.0)
+	if _regen_delay > 0.0:
+		_regen_delay = maxf(_regen_delay - delta, 0.0)
+	elif _health < _max_health:
+		_health = minf(_health + 4.5 * delta, _max_health)
+		EventBus.player_health_changed.emit(_health, _max_health)
+	if not _veh_impact_cooldowns.is_empty():
+		var expired: Array = []
+		for k: Variant in _veh_impact_cooldowns.keys():
+			var rem: float = float(_veh_impact_cooldowns[k]) - delta
+			if rem <= 0.0:
+				expired.append(k)
+			else:
+				_veh_impact_cooldowns[k] = rem
+		for ek: Variant in expired:
+			_veh_impact_cooldowns.erase(ek)
+
+func _resolve_vehicle_slide_collisions() -> void:
+	var n_cols: int = get_slide_collision_count()
+	for i: int in range(n_cols):
+		var col: KinematicCollision3D = get_slide_collision(i)
+		var collider: Object = col.get_collider()
+		if collider is RigidBody3D and collider.has_method("get_health"):
+			var rb: RigidBody3D = collider as RigidBody3D
+			var spd: float = rb.linear_velocity.length()
+			if spd >= 1.2:
+				var nrm: Vector3 = col.get_normal()
+				nrm.y = 0.0
+				nrm = nrm.normalized() if nrm.length_squared() > 0.01 else (global_position - rb.global_position).normalized()
+				apply_vehicle_impact(rb, rb.linear_velocity, nrm)
+
+## Applies deduplicated, velocity-scaled vehicle-to-player impact (light / stagger / knockdown).
+## Returns true if an impact was processed (false if within 0.5s cooldown or invalid state).
+func apply_vehicle_impact(vehicle: Node3D, impact_vel: Vector3, push_normal: Vector3) -> bool:
+	if _state != ActionState.ON_FOOT or vehicle == null or not is_instance_valid(vehicle):
+		return false
+	var vid: int = vehicle.get_instance_id()
+	if _veh_impact_cooldowns.has(vid):
+		return false
+	var rel_vel: Vector3 = impact_vel - velocity
+	rel_vel.y = 0.0
+	var impact_spd: float = maxf(impact_vel.length(), rel_vel.length())
+	if impact_spd < 1.2:
+		return false
+
+	_veh_impact_cooldowns[vid] = 0.50
+	_impact_count += 1
+	var dir: Vector3 = Vector3(push_normal.x, 0.0, push_normal.z)
+	if dir.length_squared() < 0.001:
+		dir = (global_position - vehicle.global_position)
+		dir.y = 0.0
+	dir = dir.normalized() if dir.length_squared() > 0.001 else Vector3.RIGHT
+
+	var push_spd: float = 0.0
+	var up_hop: float = 0.0
+	var dmg: float = 0.0
+	if impact_spd < 4.8:
+		_last_impact_tier = "light"
+		push_spd = clampf(3.4 + impact_spd * 0.45, 3.6, 5.4)
+		_impact_stun_timer = maxf(_impact_stun_timer, 0.22)
+		dmg = 3.0
+	elif impact_spd < 10.5:
+		_last_impact_tier = "stagger"
+		push_spd = clampf(5.8 + impact_spd * 0.34, 6.4, 9.2)
+		up_hop = 1.65
+		_impact_stun_timer = maxf(_impact_stun_timer, 0.58)
+		dmg = 14.0
+	else:
+		_last_impact_tier = "knockdown"
+		push_spd = clampf(8.5 + impact_spd * 0.28, 9.5, 13.0)
+		up_hop = 2.45
+		_impact_knockdown_timer = maxf(_impact_knockdown_timer, 1.25)
+		_impact_stun_timer = maxf(_impact_stun_timer, 1.25)
+		dmg = 28.0
+
+	global_position += dir * 0.42
+	velocity.x = dir.x * push_spd
+	velocity.z = dir.z * push_spd
+	if up_hop > 0.0 and is_on_floor():
+		velocity.y = up_hop
+
+	_health = maxf(_health - dmg, 0.0)
+	_regen_delay = 5.5
+	EventBus.player_health_changed.emit(_health, _max_health)
+	EventBus.player_vehicle_impact.emit(_last_impact_tier, impact_spd)
+
+	if _health <= 0.0:
+		_health = _max_health
+		EventBus.player_health_changed.emit(_health, _max_health)
+		EventBus.notification_toast.emit("تعرضت لحادث قوي — تم إسعافك واستعادة عافيتك!", Color(0.95, 0.36, 0.30))
+	return true
+
+func get_health() -> float:
+	return _health
+
+func get_max_health() -> float:
+	return _max_health
+
+func get_impact_count() -> int:
+	return _impact_count
+
+func get_last_impact_tier() -> String:
+	return _last_impact_tier
+
+func is_impact_recovering() -> bool:
+	return _impact_stun_timer > 0.0 or _impact_knockdown_timer > 0.0
