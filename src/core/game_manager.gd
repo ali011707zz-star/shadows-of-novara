@@ -12,7 +12,13 @@ var active_player: CharacterBody3D = null
 var active_vehicle: RigidBody3D = null
 
 
+const ARABIC_FONT_PATH: String = "res://src/assets/fonts/IBMPlexSansArabic-SemiBold.ttf"
+
 func _ready() -> void:
+	if ResourceLoader.exists(ARABIC_FONT_PATH):
+		var f: Font = load(ARABIC_FONT_PATH) as Font
+		if f != null and ThemeDB.get_project_theme() != null:
+			ThemeDB.get_project_theme().default_font = f
 	EventBus.player_entered_vehicle.connect(_on_player_entered_vehicle)
 	EventBus.player_exited_vehicle.connect(_on_player_exited_vehicle)
 

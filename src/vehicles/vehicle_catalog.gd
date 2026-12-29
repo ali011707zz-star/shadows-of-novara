@@ -302,7 +302,8 @@ static func create_config(archetype: String) -> VehicleConfig:
 		cfg.max_lateral_force = 10400.0
 		cfg.rolling_drag = 0.85
 		cfg.aero_drag = 0.38
-		return cfg
+		VehicleTuningOverrides.apply(archetype, cfg)
+	return cfg
 
 	match cat:
 		"supercar":
@@ -313,16 +314,16 @@ static func create_config(archetype: String) -> VehicleConfig:
 			cfg.spring_strength = 47000.0
 			cfg.spring_damper = 5800.0
 			cfg.anti_roll_strength = 18500.0
-			cfg.engine_force = 8200.0
-			cfg.brake_force = 24000.0
-			cfg.reverse_force = 4200.0
-			cfg.max_speed_kmh = 205.0
+			cfg.engine_force = 9100.0
+			cfg.brake_force = 27500.0
+			cfg.reverse_force = 4500.0
+			cfg.max_speed_kmh = 228.0
 			cfg.max_reverse_kmh = 36.0
 			cfg.max_steer_deg = 34.0
 			cfg.high_speed_steer_factor = 0.22
-			cfg.steer_response = 6.2
-			cfg.front_grip = 10.2
-			cfg.rear_grip = 9.8
+			cfg.steer_response = 6.9
+			cfg.front_grip = 11.2
+			cfg.rear_grip = 10.6
 			cfg.rear_handbrake_grip = 1.65
 			cfg.max_lateral_force = 13800.0
 			cfg.rolling_drag = 0.70
@@ -357,17 +358,17 @@ static func create_config(archetype: String) -> VehicleConfig:
 			cfg.spring_strength = 43000.0
 			cfg.spring_damper = 5200.0
 			cfg.anti_roll_strength = 15000.0
-			cfg.engine_force = 7100.0
+			cfg.engine_force = 7600.0
 			cfg.brake_force = 20500.0
-			cfg.reverse_force = 4100.0
-			cfg.max_speed_kmh = 172.0
+			cfg.reverse_force = 4200.0
+			cfg.max_speed_kmh = 180.0
 			cfg.max_reverse_kmh = 34.0
 			cfg.max_steer_deg = 35.0
 			cfg.high_speed_steer_factor = 0.24
 			cfg.steer_response = 5.6
-			cfg.front_grip = 8.7
-			cfg.rear_grip = 7.5
-			cfg.rear_handbrake_grip = 1.55
+			cfg.front_grip = 8.9
+			cfg.rear_grip = 6.9
+			cfg.rear_handbrake_grip = 1.35
 			cfg.max_lateral_force = 11800.0
 			cfg.rolling_drag = 0.76
 			cfg.aero_drag = 0.34
@@ -534,8 +535,30 @@ static func create_config(archetype: String) -> VehicleConfig:
 			cfg.max_lateral_force = 10800.0
 			cfg.rolling_drag = 0.84
 			cfg.aero_drag = 0.37
+		"economy":
+			cfg.mass_kg = 1160.0
+			cfg.center_of_mass = Vector3(0.0, 0.25, 0.05)
+			cfg.wheel_radius = 0.33
+			cfg.suspension_rest_dist = 0.44
+			cfg.spring_strength = 35000.0
+			cfg.spring_damper = 4400.0
+			cfg.anti_roll_strength = 12200.0
+			cfg.engine_force = 3950.0
+			cfg.brake_force = 15800.0
+			cfg.reverse_force = 2900.0
+			cfg.max_speed_kmh = 122.0
+			cfg.max_reverse_kmh = 26.0
+			cfg.max_steer_deg = 37.0
+			cfg.high_speed_steer_factor = 0.25
+			cfg.steer_response = 5.7
+			cfg.front_grip = 8.2
+			cfg.rear_grip = 8.0
+			cfg.rear_handbrake_grip = 1.90
+			cfg.max_lateral_force = 9600.0
+			cfg.rolling_drag = 0.86
+			cfg.aero_drag = 0.40
 		_:
-			# Economy / Sedan
+			# Sedan
 			cfg.mass_kg = 1420.0
 			cfg.center_of_mass = Vector3(0.0, 0.24, 0.05)
 			cfg.wheel_radius = 0.34
@@ -557,4 +580,5 @@ static func create_config(archetype: String) -> VehicleConfig:
 			cfg.max_lateral_force = 11200.0
 			cfg.rolling_drag = 0.82
 			cfg.aero_drag = 0.36
+	VehicleTuningOverrides.apply(archetype, cfg)
 	return cfg
