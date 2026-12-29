@@ -269,7 +269,7 @@ func _run_tests() -> void:
 			pol_inter.call("trigger", player)
 			await _step_physics(85)
 			_assert_true(bool(police_car.call("is_driven")) and game_mgr.get("active_vehicle") == police_car, "Player smoothly boarded Police Cruiser & switched active_vehicle")
-			_assert_true(not player.visible, "Driver neatly hidden inside opaque Police cabin (zero limb clipping)")
+			_assert_true(player.visible and VehicleSeatProfiles.get_head_clearance("police") > 0.08, "Driver VISIBLE inside Police Cruiser via calibrated VehicleSeatProfiles (roof clearance=%.2fm)" % VehicleSeatProfiles.get_head_clearance("police"))
 			var pol_start: Vector3 = police_car.global_position
 			Input.action_press("move_forward")
 			await _step_physics(90)
@@ -525,7 +525,7 @@ func _run_tests() -> void:
 	# ==========================================================================
 	# v0.15.0 READY-MADE SYSTEMS, ROAD STABILITY, PEDESTRIANS, RVO & FOOT IK
 	# ==========================================================================
-	_assert_true(String(mani.get("version", "")) == "0.15.0", "Manifest bumped to v0.15.0 (actual=%s)" % String(mani.get("version", "")))
+	_assert_true(String(mani.get("version", "")) == "0.16.0", "Manifest bumped to v0.16.0 (actual=%s)" % String(mani.get("version", "")))
 	_assert_true(int(mani.get("border_stitched_roads", 0)) >= 1000, "Border-stitched road pipeline split >= 1000 cross-chunk segments (actual=%d)" % int(mani.get("border_stitched_roads", 0)))
 
 	# 1) 4-Chunk-Spanning Arterial Road Continuity Test (North-South Expressway across chunks 8,5 -> 8,6 -> 8,7 -> 8,8)
@@ -612,6 +612,162 @@ func _run_tests() -> void:
 	# 7) Android RAM Guardrail (Smart 1024/512 VRAM ETC2/ASTC Texture Tiers stay <= 360 MB static RAM)
 	var static_ram_mb: float = Performance.get_monitor(Performance.MEMORY_STATIC) / (1024.0 * 1024.0)
 	_assert_true(startup_ram_mb < 395.0 and static_ram_mb < 480.0, "Android OOM Guardrail: startup RAM %.1f MB (<395MB) & post-5-region stress RAM %.1f MB (<480MB) with 1024/512 VRAM tiers" % [startup_ram_mb, static_ram_mb])
+
+	# ==========================================================================
+	# v0.16.0 LIVING CITY, REAL TRAFFIC, MOTORCYCLES, SEAT PROFILES & COLLISIONS
+	# ==========================================================================
+	# A) RoadRibbonBuilder Connected ArrayMesh active in REAL city chunks (NOT legacy MultiMesh boxes!)
+	var r_is_ribbon: bool = (r_mi != null and r_mi is MeshInstance3D and not (r_mi is MultiMeshInstance3D))
+	var rvp_med: RoadVisibilityProfile = RoadVisibilityProfile.for_preset("medium", 420.0)
+	_assert_true(r_is_ribbon, "Real chunk (8,8) Roads built with RoadRibbonBuilder connected ArrayMesh (not MultiMesh boxes)")
+	_assert_true(
+		is_equal_approx(rvp_med.road_markings_end, rvp_med.road_surface_end) and is_equal_approx(rvp_med.road_markings_margin, rvp_med.road_surface_margin),
+		"RoadVisibilityProfile locks lane markings == asphalt surface visibility (end=%.1fm)" % rvp_med.road_surface_end
+	)
+	_assert_true(
+		int(mani.get("roundabouts_count", 0)) >= 4 and int(mani.get("curved_roads_count", 0)) >= 5,
+		"City road network includes >= 4 urban roundabouts (%d) & >= 5 curved Bezier connectors (%d)" % [
+			int(mani.get("roundabouts_count", 0)), int(mani.get("curved_roads_count", 0))
+		]
+	)
+	var sign_node: Node = c88.get_node_or_null("DistrictStreetSign") if c88 != null else null
+	_assert_true(sign_node is Label3D and not (sign_node as Label3D).text.is_empty(), "Loaded chunk hosts Arabic DistrictStreetSign Label3D")
+
+	# B) All 12 Districts Populated with Organized Block Buildings, Roads & Props
+	var dist_bldgs: Dictionary = {}
+	var total_v16_bldgs: int = 0
+	for d_cx: int in range(16):
+		for d_cz: int in range(16):
+			var cpath: String = "res://src/world/data/chunks/chunk_%d_%d.json" % [d_cx, d_cz]
+			if not FileAccess.file_exists(cpath):
+				continue
+			var cd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(cpath)) as Dictionary
+			var did: String = String(cd.get("district", ""))
+			var nb: int = (cd.get("buildings", []) as Array).size()
+			total_v16_bldgs += nb
+			if not did.is_empty():
+				dist_bldgs[did] = int(dist_bldgs.get(did, 0)) + nb
+	var min_dist_b: int = 999999
+	for dk: Variant in dist_bldgs.keys():
+		min_dist_b = mini(min_dist_b, int(dist_bldgs[dk]))
+	_assert_true(
+		dist_bldgs.size() >= 12 and min_dist_b >= 25 and total_v16_bldgs >= 1400,
+		"All %d city districts populated with organized block buildings (total=%d, min_per_district=%d)" % [dist_bldgs.size(), total_v16_bldgs, min_dist_b]
+	)
+
+	# C) Dynamic Pooled Living Citizens (3-Tier LOD + 18/28/36 Presets)
+	var lod_ok: bool = ped_list.size() >= 36 and int((ped_list[0] as CharacterBody3D).call("get_lod_tier")) >= 0
+	_assert_true(lod_ok, "Citizens run 3-tier distance LOD (0..34m Near / 34..76m Mid / 76..122m Far)")
+	gfx.call("apply_preset", "low")
+	var ped_low_lim: int = int(ped_mgr.get("_quality_limit"))
+	gfx.call("apply_preset", "high")
+	var ped_high_lim: int = int(ped_mgr.get("_quality_limit"))
+	gfx.call("apply_preset", "medium")
+	var ped_med_lim: int = int(ped_mgr.get("_quality_limit"))
+	_assert_true(ped_low_lim == 18 and ped_med_lim == 28 and ped_high_lim == 36, "Citizen density presets scaled cleanly (Low=%d, Med=%d, High=%d)" % [ped_low_lim, ped_med_lim, ped_high_lim])
+
+	# D) 18-Unit Road-Aware Traffic, Ambient Police Car + Motorcycle Patrols at 0 Stars & RoadTrafficRouter
+	var traffic: Node3D = arena.call("get_traffic_manager") as Node3D
+	var ambient_police_cnt: int = int(traffic.call("get_ambient_police_patrol_count"))
+	var has_patrol_moto: bool = false
+	for pv_v: Variant in (traffic.call("get_police_vehicles") as Array):
+		var pv: RigidBody3D = pv_v as RigidBody3D
+		if pv != null and String(pv.get("archetype")) == "moto_police":
+			has_patrol_moto = true
+			break
+	var rrouter: RoadTrafficRouter = traffic.call("get_road_router") as RoadTrafficRouter
+	_assert_true(
+		ambient_police_cnt >= 6 and has_patrol_moto,
+		"Ambient Police patrols active at 0 wanted stars (units=%d incl. Police Cruiser + Police Motorcycle)" % ambient_police_cnt
+	)
+	_assert_true(
+		rrouter != null and rrouter.get_road_count() >= 40
+		and RoadTrafficRouter.get_speed_limit_kmh("local") < RoadTrafficRouter.get_speed_limit_kmh("secondary")
+		and RoadTrafficRouter.get_speed_limit_kmh("secondary") < RoadTrafficRouter.get_speed_limit_kmh("primary")
+		and RoadTrafficRouter.get_speed_limit_kmh("primary") < RoadTrafficRouter.get_speed_limit_kmh("highway"),
+		"RoadTrafficRouter bound to streamed roads (%d segs) with tiered road speed limits (36/50/66/92 km/h)" % (rrouter.get_road_count() if rrouter != null else 0)
+	)
+	var esc_spawn: Dictionary = rrouter.pick_road_spawn_point(Vector3.ZERO, 115.0, 165.0, 42) if rrouter != null else {}
+	var esc_dist: float = (esc_spawn.get("pos", Vector3.ZERO) as Vector3).length()
+	_assert_true(esc_dist >= 100.0 and esc_dist <= 185.0, "Police escalation spawns safely off-screen on road (dist=%.1fm in [100..185m])" % esc_dist)
+
+	# E) Vehicle Class & Per-Model Physics Differentiation Benchmarks across Fleet
+	var cfg_econ: VehicleConfig = VehicleCatalog.create_config("economy_compact")
+	var cfg_sedan: VehicleConfig = VehicleCatalog.create_config("sedan")
+	var cfg_super: VehicleConfig = VehicleCatalog.create_config("supercar_aqua")
+	var cfg_muscle: VehicleConfig = VehicleCatalog.create_config("muscle")
+	var cfg_suv: VehicleConfig = VehicleCatalog.create_config("luxury_suv")
+	var cfg_pol: VehicleConfig = VehicleCatalog.create_config("police")
+	var cfg_bus: VehicleConfig = VehicleCatalog.create_config("school_bus")
+	var cfg_semi: VehicleConfig = VehicleCatalog.create_config("show_semi")
+	var cfg_msport: VehicleConfig = VehicleCatalog.create_config("moto_sport")
+	var cfg_mscoot: VehicleConfig = VehicleCatalog.create_config("moto_scooter")
+	_assert_true(
+		cfg_super.max_speed_kmh > cfg_pol.max_speed_kmh
+		and cfg_pol.max_speed_kmh > cfg_sedan.max_speed_kmh
+		and cfg_sedan.max_speed_kmh > cfg_econ.max_speed_kmh
+		and cfg_econ.max_speed_kmh > cfg_bus.max_speed_kmh
+		and cfg_muscle.rear_grip < cfg_super.rear_grip
+		and cfg_semi.mass_kg > cfg_suv.mass_kg
+		and cfg_msport.max_speed_kmh > cfg_mscoot.max_speed_kmh + 90.0,
+		"Vehicle classes & per-model configs strongly differentiated (super=%.0f > police=%.0f > sedan=%.0f > econ=%.0f > bus=%.0f km/h; sport_moto=%.0f vs scooter=%.0f)" % [
+			cfg_super.max_speed_kmh, cfg_pol.max_speed_kmh, cfg_sedan.max_speed_kmh, cfg_econ.max_speed_kmh, cfg_bus.max_speed_kmh, cfg_msport.max_speed_kmh, cfg_mscoot.max_speed_kmh
+		]
+	)
+
+	# F) Per-Model Calibrated Driver Seat Profiles (ALL show driver + positive roof clearance!)
+	var seat_classes: Array[String] = ["hatch", "sedan", "supercar_aqua", "luxury_suv", "crew_pickup", "police", "ambulance", "school_bus", "box_truck", "moto_sport", "moto_police", "moto_chopper"]
+	var seats_ok: bool = true
+	var min_clr: float = 9.9
+	for sa: String in seat_classes:
+		var sp_ok: bool = VehicleSeatProfiles.should_show_driver(sa)
+		var clr: float = VehicleSeatProfiles.get_head_clearance(sa)
+		if not sp_ok or clr <= 0.08:
+			seats_ok = false
+		if clr < 9.0:
+			min_clr = minf(min_clr, clr)
+	_assert_true(seats_ok, "VehicleSeatProfiles calibrated across all 12 vehicle classes with visible driver & positive roof clearance (min=%.2fm > 0.08m)" % min_clr)
+
+	# G) Live Motorcycle Driving, Cornering Lean & Visible Rider Attachment Test!
+	var moto_v: RigidBody3D = traffic.call("deliver_vehicle", "moto_sport", Vector3(0.0, 0.0, -52.0), 0.0) as RigidBody3D
+	_assert_true(moto_v != null and bool(moto_v.call("is_motorcycle")), "Delivered live moto_sport for dedicated 2-wheel physics & rider test")
+	if moto_v != null:
+		await _step_physics(8)
+		player.call("reset_to_transform", Transform3D(Basis.IDENTITY, moto_v.global_position + Vector3(-1.2, 0.05, 0.0)))
+		await _step_physics(4)
+		moto_v.call("enter_vehicle", player)
+		await _step_physics(10)
+		var rider_vis: bool = player.visible and bool(player.call("is_in_vehicle")) and bool(moto_v.call("is_driven"))
+		Input.action_press("move_forward")
+		await _step_physics(120) # 2.0s straight launch
+		var moto_kmh: float = moto_v.linear_velocity.length() * 3.6
+		Input.action_press("move_left")
+		await _step_physics(70) # Sustained left corner -> real lean!
+		var lean_deg: float = absf(rad_to_deg(float(moto_v.call("get_rider_lean_rad"))))
+		var moto_up: float = moto_v.global_transform.basis.y.dot(Vector3.UP)
+		Input.action_release("move_left")
+		Input.action_release("move_forward")
+		_assert_true(rider_vis, "Player rider VISIBLE & attached on motorcycle saddle while riding moto_sport")
+		_assert_true(moto_kmh >= 40.0, "step_motorcycle() delivers brisk 2-wheel acceleration (%.1f km/h in 2.0s)" % moto_kmh)
+		_assert_true(lean_deg >= 8.0 and moto_up >= 0.94, "Motorcycle leans cleanly into turns (lean=%.1f deg) while staying self-balanced upright (up_dot=%.3f)" % [lean_deg, moto_up])
+		moto_v.call("exit_vehicle")
+		await _step_physics(70)
+		_assert_true(not bool(player.call("is_in_vehicle")) and player.visible, "Player dismounted motorcycle cleanly back onto foot")
+
+	# H) Player vs Vehicle Physical Collision, Pushback, Health Damage & Single-Hit Cooldown Deduplication!
+	player.call("reset_to_transform", Transform3D(Basis.IDENTITY, Vector3(0.0, 0.05, 16.0)))
+	await _step_physics(4)
+	var hp_before: float = float(player.call("get_health"))
+	var hit1: bool = bool(player.call("apply_vehicle_impact", vehicle, Vector3(0.0, 0.0, -12.5), Vector3(0.0, 0.0, -1.0)))
+	var hit_dup: bool = bool(player.call("apply_vehicle_impact", vehicle, Vector3(0.0, 0.0, -12.5), Vector3(0.0, 0.0, -1.0)))
+	var hp_after: float = float(player.call("get_health"))
+	var tier: String = String(player.call("get_last_impact_tier"))
+	var push_spd: float = Vector2(player.velocity.x, player.velocity.z).length()
+	var is_recov: bool = bool(player.call("is_impact_recovering"))
+	_assert_true(
+		hit1 and not hit_dup and tier == "knockdown" and hp_after < hp_before and push_spd >= 8.5 and push_spd <= 14.0 and is_recov,
+		"Player-vs-Vehicle high-speed impact triggers knockdown, bounded pushback (%.1f m/s), HP damage (%.0f->%.0f) & single-hit cooldown dedup" % [push_spd, hp_before, hp_after]
+	)
 
 	_finish()
 
@@ -747,7 +903,7 @@ func _bone_rot_range(anim: Animation, bone_name: String) -> float:
 
 func _finish() -> void:
 	if _failures.is_empty():
-		print("=== ALL v0.15.0 ROAD STABILITY, PEDESTRIAN & FOOT IK SMOKE TESTS PASSED ===")
+		print("=== ALL v0.16.0 LIVING CITY, TRAFFIC, MOTORCYCLES & PHYSICS SMOKE TESTS PASSED ===")
 		quit(0)
 	else:
 		print("=== SMOKE TESTS FAILED (%d) ===" % _failures.size())

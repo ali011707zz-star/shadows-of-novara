@@ -19,7 +19,7 @@ const PRESETS: Dictionary = {
 		"stream_radius": 1,
 		"vis_end": 270.0,
 		"max_parked": 6,
-		"max_peds": 36,
+		"max_peds": 18,
 		"mip_bias": 0.45,
 		"mesh_lod": 1.6,
 	},

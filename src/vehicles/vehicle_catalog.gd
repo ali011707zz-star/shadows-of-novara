@@ -182,7 +182,7 @@ const PROMPT_LABELS: Dictionary = {
 }
 
 const VEHICLE_CATEGORIES: Dictionary = {
-	"hatch": "economy", "hot_hatchback": "economy", "retro_city": "economy", "sedan": "economy",
+	"hatch": "economy", "hot_hatchback": "economy", "retro_city": "economy", "sedan": "sedan",
 	"luxury_saloon": "luxury", "vip_van": "van",
 	"supercar": "supercar", "track_barchetta": "supercar",
 	"grand_tourer": "sports", "sports_roadster": "sports", "electric_roadster": "sports",
@@ -302,8 +302,7 @@ static func create_config(archetype: String) -> VehicleConfig:
 		cfg.max_lateral_force = 10400.0
 		cfg.rolling_drag = 0.85
 		cfg.aero_drag = 0.38
-		VehicleTuningOverrides.apply(archetype, cfg)
-	return cfg
+		return cfg
 
 	match cat:
 		"supercar":

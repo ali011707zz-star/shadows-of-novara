@@ -97,3 +97,8 @@ All `premium-*` vehicles underwent lossless mobile LOD2 extraction (`*_LOD2` ~8k
   - **Tier 1 — Hero PBR (`1024px`, VRAM ETC2/ASTC `compress/mode=2`, 4x Anisotropic Filtering)**: `asphalt_02`, `hexagonal_concrete_paving`, `concrete_floor_02`, `concrete_floor_worn_001`, `brick_wall_001`, `plaster_grey_04`, `metal_plate` (15 maps).
   - **Tier 2 — Secondary / Props / Distant (`512px`, VRAM ETC2/ASTC `compress/mode=2`)**: all secondary buildings, props, trees, and background vehicle textures, keeping Android startup static RAM `~284 MB` (well below `360 MB` OOM guardrail).
 - **Asset Repair**: Cleaned 18 broken `Lights_*` animation channels from `src/assets/cc_by/mega_landmarks/fairground_ferris.glb` eliminating Godot `--import` `Node not found` errors.
+
+## v0.16.0 Asset Hygiene & Project Assets
+- `icon.svg` — Original vector application icon created for Shadows of Novara (`Project Original`).
+- `src/assets/cc_by/mega_landmarks/fairground_ferris.glb` — Sanitized broken animation node paths (`Ferris_Wheel/Body/Wheel`, `Cabin_1..12`) while preserving full 3D Ferris Wheel geometry/PBR materials.
+- 118 CC-BY/MIT `.glb` files — Added standard glTF 2.0 `"scene": 0` header field to eliminate Godot 4.7 load-time scene warnings (zero geometry/license changes).

@@ -56,3 +56,6 @@
 | [phalladar/crowd-simulator](https://github.com/phalladar/crowd-simulator) | `ada5d3e2b1` (Godot 4.6 + Jolt) | MIT | **Selectively Integrated** — RVO avoidance & personality compliance weights (`rushed=0.35`, `normal=1.0`, `cautious=1.35`) adapted into `src/world/crowd_rvo_solver.gd`. |
 | [ItsAshn/godot-motion-matching](https://github.com/ItsAshn/godot-motion-matching) | `4caa8cd5a7` (Godot 4.7) | MIT | **Selectively Integrated** — `MMIK.two_bone` & `MMFootIK` (`SkeletonModifier3D` ground alignment, pelvis drop, spring-decayed Foot Locking) adapted into `src/player/foot_ik_controller.gd` (`NovaraFootIK`); full motion-matching database rejected to preserve Rocketbox + Vinish rigs. |
 | [godotengine/godot-demo-projects (`3d/visibility_ranges`)](https://github.com/godotengine/godot-demo-projects) | `cae8dc567a` (Godot 4.7) | MIT | **Integrated Pattern** — synchronized visibility-range hierarchy & hysteresis margins implemented in `src/world/road_visibility_profile.gd`. |
+
+## v0.16.0 Notes
+- No new third-party unlicensed assets added. Created original project `icon.svg` and applied glTF 2.0 header hygiene to existing attributed CC-BY/MIT assets.

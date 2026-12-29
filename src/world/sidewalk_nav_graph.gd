@@ -329,3 +329,6 @@ func pick_spawn_nodes_in_ring(center: Vector3, min_dist: float, max_dist: float,
 			if out.size() >= max_count * 4:
 				break
 	return out
+
+func get_node_count() -> int:
+	return _nodes.size()

@@ -86,3 +86,13 @@ This document defines the cross-system signal contracts exposed by the `EventBus
   - Physical gravity + `move_and_slide()` + `floor_snap_length`, `bind_nav_graph()`, `on_chunk_handoff()`, `set_rvo_safe_velocity()`, `get_foot_ik()`, `get_actual_speed()`, `get_ground_clearance_error()`.
 - `WorldStreamer`: exposes `get_sidewalk_graph() -> SidewalkNavGraph`; deterministic load order registers nav graph & builds colliders BEFORE masking HLOD, and unload order restores HLOD BEFORE freeing chunk nodes.
 - `PlayerController`: attaches `NovaraFootIK` (`get_foot_ik()`), enabled strictly during `ActionState.ON_FOOT`.
+
+## v0.16.0 Living City, Real Traffic, Motorcycles & Seat Profiles Contracts
+- `RoadRibbonBuilder.build_chunk_road_network(parent, chunk_data, asphalt_mat, sidewalk_mat, curb_mat, profile) -> int` — Production connected `ArrayMesh` ribbons for straight streets, Bezier curves, roundabouts, intersection aprons, curbs, sidewalks, and border-clipped `SidewalkColliders`.
+- `RoadTrafficRouter` (`src/vehicles/road_traffic_router.gd`) — Road-class speed limits (`local: 36`, `secondary: 50`, `primary: 66`, `highway: 92`), synchronized N-S/E-W traffic signals (`should_stop_for_signal`), road-aligned police pursuit (`pick_pursuit_waypoint`), and safe off-screen reinforcement spawning (`pick_road_spawn_point` at `115..165m`).
+- `TrafficManager.bind_world_streamer(ws)`, `get_ambient_police_patrol_count() -> int`, `get_road_router() -> RoadTrafficRouter`.
+- `VehicleSeatProfiles` (`src/vehicles/vehicle_seat_profiles.gd`) — Per-model & per-category driver seat/rider/camera profiles (`get_profile`, `should_show_driver`, `get_head_clearance`).
+- `VehicleTuningOverrides.apply(archetype, cfg)` (`src/vehicles/vehicle_tuning_overrides.gd`) — Per-model handling, speed, suspension, grip & braking overrides across the 58-vehicle fleet.
+- `SpecialVehiclePhysics.step_motorcycle(body, rays, config, archetype, delta, throttle, steer, handbrake, engine_active) -> Dictionary` — Dedicated 2-wheel motorcycle physics with gyroscopic self-balancing and speed/steer-proportional lean.
+- `PlayerController.apply_vehicle_impact(vehicle, impact_vel, push_normal) -> bool`, `get_health() -> float`, `get_last_impact_tier() -> String`, `is_impact_recovering() -> bool`.
+- `EventBus.player_health_changed(health, max_health)` and `EventBus.player_vehicle_impact(tier, impact_speed_ms)`.
