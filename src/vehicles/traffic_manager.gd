@@ -15,6 +15,7 @@ class TrafficAgent:
 	var cruise_kmh: float = 40.0
 	var stuck_timer: float = 0.0
 	var is_police: bool = false
+	var is_emergency: bool = false
 
 var _all_vehicles: Array[RaycastVehicle] = []
 var _agents: Array[TrafficAgent] = []
@@ -24,6 +25,10 @@ var _streamed_parked_count: int = 0
 var _spawn_seed: int = 7
 var _swat_escalation_level: int = 0
 var _delivered_vehicles: Array[RaycastVehicle] = []
+var _world_streamer: WorldStreamer = null
+var _road_router: RoadTrafficRouter = null
+var _sim_time: float = 0.0
+var _signal_stop_frames: int = 0
 
 func setup(starter_vehicle: RaycastVehicle) -> void:
 	_all_vehicles.clear()
@@ -124,16 +129,24 @@ func setup(starter_vehicle: RaycastVehicle) -> void:
 	])
 
 	var traffic_specs: Array = [
-		["TrafficTaxi_NS",       "taxi",            Color.WHITE,             loop_grand_ns, 3, Vector3(4.2, 0.08, 72.0),   40.0],
-		["TrafficPolice_NS",     "police",          Color.WHITE,             loop_grand_ns, 8, Vector3(-4.2, 0.08, -95.0), 48.0],
-		["TrafficSedan_EW",      "sedan",           VehicleCatalog.SEDAN_COLORS[0], loop_grand_ew, 3, Vector3(68.0, 0.08, 4.2), 38.0],
-		["TrafficGT_EW",         "grand_tourer",    Color(0.58, 0.10, 0.12), loop_grand_ew, 8, Vector3(-86.0, 0.08, -4.2), 52.0],
-		["TrafficPolice_Mid",    "police",          Color.WHITE,             loop_midtown,  1, Vector3(-110.0, 0.08, -363.5), 50.0],
-		["TrafficBus_Mid",       "school_bus",      Color.WHITE,             loop_midtown,  4, Vector3(363.5, 0.08, -120.0), 34.0],
-		["TrafficBoxTruck_Mid",  "box_truck",       Color.WHITE,             loop_midtown,  7, Vector3(120.0, 0.08, 363.5), 36.0],
-		["TrafficRoadster_Mid",  "sports_roadster", Color.WHITE,             loop_midtown, 10, Vector3(-363.5, 0.08, 120.0), 54.0],
-		["TrafficSemi_Hwy",      "show_semi",       Color.WHITE,             loop_highway,  1, Vector3(-240.0, 0.08, -844.0), 56.0],
-		["TrafficMuscle_Hwy",    "muscle",          Color(0.18, 0.22, 0.28), loop_highway,  4, Vector3(844.0, 0.08, -220.0), 62.0],
+		["TrafficTaxi_NS",        "taxi",            Color.WHITE,                    loop_grand_ns, 3, Vector3(4.2, 0.08, 72.0),     44.0],
+		["TrafficPolice_NS",      "police",          Color.WHITE,                    loop_grand_ns, 8, Vector3(-4.2, 0.08, -95.0),   48.0],
+		["TrafficMotoPolice_NS",  "moto_police",     Color.WHITE,                    loop_grand_ns, 2, Vector3(4.2, 0.08, -195.0),   52.0],
+		["TrafficSUV_NS",         "luxury_suv",      Color(0.14, 0.17, 0.22),        loop_grand_ns, 6, Vector3(-4.2, 0.08, 225.0),   46.0],
+		["TrafficSedan_EW",       "sedan",           VehicleCatalog.SEDAN_COLORS[0], loop_grand_ew, 3, Vector3(68.0, 0.08, 4.2),     42.0],
+		["TrafficGT_EW",          "grand_tourer",    Color(0.58, 0.10, 0.12),        loop_grand_ew, 8, Vector3(-86.0, 0.08, -4.2),   54.0],
+		["TrafficPolice_EW",      "police",          Color.WHITE,                    loop_grand_ew, 2, Vector3(-220.0, 0.08, 4.2),   48.0],
+		["TrafficAmbulance_EW",   "ambulance",       Color.WHITE,                    loop_grand_ew, 7, Vector3(235.0, 0.08, -4.2),   44.0],
+		["TrafficPolice_Mid",     "police",          Color.WHITE,                    loop_midtown,  1, Vector3(-110.0, 0.08, -363.5), 50.0],
+		["TrafficMotoPolice_Mid", "moto_police",     Color.WHITE,                    loop_midtown,  6, Vector3(240.0, 0.08, 363.5),   54.0],
+		["TrafficBus_Mid",        "school_bus",      Color.WHITE,                    loop_midtown,  4, Vector3(363.5, 0.08, -120.0),  34.0],
+		["TrafficBoxTruck_Mid",   "box_truck",       Color.WHITE,                    loop_midtown,  7, Vector3(120.0, 0.08, 363.5),   36.0],
+		["TrafficRoadster_Mid",   "sports_roadster", Color.WHITE,                    loop_midtown, 10, Vector3(-363.5, 0.08, 120.0),  54.0],
+		["TrafficEconomy_Mid",    "economy_compact", Color(0.24, 0.42, 0.56),        loop_midtown,  2, Vector3(180.0, 0.08, -363.5),  40.0],
+		["TrafficSemi_Hwy",       "show_semi",       Color.WHITE,                    loop_highway,  1, Vector3(-240.0, 0.08, -844.0), 58.0],
+		["TrafficMuscle_Hwy",     "muscle",          Color(0.18, 0.22, 0.28),        loop_highway,  4, Vector3(844.0, 0.08, -220.0),  72.0],
+		["TrafficPolice_Hwy",     "police",          Color.WHITE,                    loop_highway,  7, Vector3(210.0, 0.08, 844.0),   68.0],
+		["TrafficPickup_Hwy",     "pickup",          Color(0.46, 0.28, 0.16),        loop_highway, 10, Vector3(-844.0, 0.08, 220.0),  64.0],
 	]
 
 	for ts: Array in traffic_specs:
@@ -150,7 +163,8 @@ func setup(starter_vehicle: RaycastVehicle) -> void:
 		agent.route = route
 		agent.wp_index = wp_idx
 		agent.cruise_kmh = float(ts[6])
-		agent.is_police = arch == "police"
+		agent.is_police = (arch == "police" or arch == "moto_police" or arch.begins_with("swat_"))
+		agent.is_emergency = agent.is_police or arch == "ambulance"
 		_agents.append(agent)
 
 ## Callback invoked by WorldStreamer when a chunk enters active range.
@@ -164,7 +178,7 @@ func spawn_chunk_parked_vehicle(
 	saved_health: float
 ) -> Node3D:
 	_prune_freed_vehicles()
-	if _all_vehicles.size() >= (21 + _max_streamed_parked):
+	if _all_vehicles.size() >= (32 + _max_streamed_parked):
 		return null
 	_spawn_seed += 1
 	var arch: String = saved_archetype
@@ -176,6 +190,24 @@ func spawn_chunk_parked_vehicle(
 		v.set_health_ratio(saved_health)
 	_streamed_parked_count += 1
 	return v
+
+func bind_world_streamer(ws: WorldStreamer) -> void:
+	_world_streamer = ws
+	if ws != null:
+		_road_router = ws.traffic_router
+
+func get_road_router() -> RoadTrafficRouter:
+	return _road_router
+
+func get_signal_stop_count() -> int:
+	return _signal_stop_frames
+
+func get_ambient_police_patrol_count() -> int:
+	var c: int = 0
+	for ag: TrafficAgent in _agents:
+		if ag.is_police and is_instance_valid(ag.vehicle) and ag.vehicle.is_ai_controlled():
+			c += 1
+	return c
 
 func set_quality_budget(max_streamed_parked: int) -> void:
 	_max_streamed_parked = clampi(max_streamed_parked, 4, 24)
@@ -240,6 +272,7 @@ func _create_vehicle(
 	return v
 
 func _physics_process(delta: float) -> void:
+	_sim_time += delta
 	for ag: TrafficAgent in _agents:
 		if not is_instance_valid(ag.vehicle) or not ag.vehicle.is_ai_controlled():
 			continue
@@ -265,7 +298,10 @@ func _update_police_pursuit(ag: TrafficAgent, delta: float) -> void:
 	var target_pos: Vector3 = target_node.global_position
 	if target_node is RigidBody3D:
 		target_pos += (target_node as RigidBody3D).linear_velocity * 0.65
-	var to_target: Vector3 = Vector3(target_pos.x - pos.x, 0.0, target_pos.z - pos.z)
+	var steer_pos: Vector3 = target_pos
+	if _road_router != null:
+		steer_pos = _road_router.pick_pursuit_waypoint(pos, target_pos)
+	var to_target: Vector3 = Vector3(steer_pos.x - pos.x, 0.0, steer_pos.z - pos.z)
 	var dist: float = to_target.length()
 	if dist < 5.8:
 		v.set_ai_controls(0.0, 0.0, true)
@@ -328,7 +364,21 @@ func _update_agent(ag: TrafficAgent, delta: float) -> void:
 	var signed_left_rad: float = atan2(-right.dot(to_dir), fwd.dot(to_dir))
 	var steer_cmd: float = clampf(signed_left_rad / deg_to_rad(30.0), -1.0, 1.0)
 	var turn_slowdown: float = clampf(1.0 - absf(signed_left_rad) * 0.65, 0.45, 1.0)
-	var target_kmh: float = ag.cruise_kmh * turn_slowdown
+	var base_kmh: float = ag.cruise_kmh
+	if _road_router != null:
+		var road_lim: float = _road_router.get_local_speed_limit(pos, ag.cruise_kmh)
+		base_kmh = minf(ag.cruise_kmh, road_lim)
+	var target_kmh: float = base_kmh * turn_slowdown
+
+	if _road_router != null and not (ag.is_police and _wanted_stars >= 1):
+		if _road_router.should_stop_for_signal(pos, fwd, _sim_time):
+			_signal_stop_frames += 1
+			v.set_ai_controls(0.0, steer_cmd * 0.25, true)
+			return
+
+	if not ag.is_emergency and _wanted_stars >= 1 and _is_emergency_nearby(pos):
+		target_kmh = minf(target_kmh, 14.0)
+		steer_cmd = clampf(steer_cmd + 0.16, -1.0, 1.0)
 
 	var obstacle_dist: float = _detect_forward_obstacle_dist(v, pos, fwd, right)
 	if obstacle_dist < 8.5:
@@ -375,6 +425,13 @@ func _detect_forward_obstacle_dist(self_v: RaycastVehicle, pos: Vector3, fwd: Ve
 			min_ahead = minf(min_ahead, ahead)
 	return min_ahead
 
+func _is_emergency_nearby(pos: Vector3) -> bool:
+	for ag: TrafficAgent in _agents:
+		if ag.is_police and is_instance_valid(ag.vehicle):
+			if ag.vehicle.global_position.distance_squared_to(pos) < 784.0:
+				return true
+	return false
+
 func get_vehicle_blips() -> Array:
 	var out: Array = []
 	for v: RaycastVehicle in _all_vehicles:
@@ -410,27 +467,43 @@ func get_first_ai_vehicle() -> RaycastVehicle:
 			return ag.vehicle
 	return null
 
+func _pick_safe_reinforcement_spawn(tpos: Vector3, seed_val: int) -> Dictionary:
+	if _road_router != null:
+		return _road_router.pick_road_spawn_point(tpos, 115.0, 165.0, seed_val)
+	var ang: float = float((seed_val * 73) % 360) * 0.0174533
+	return {
+		"pos": tpos + Vector3(cos(ang) * 135.0, 0.12, sin(ang) * 135.0),
+		"yaw_deg": rad_to_deg(ang + PI),
+	}
+
 func _check_police_escalation(stars: int) -> void:
 	var target: Node3D = GameManager.active_vehicle if GameManager.is_driving() else GameManager.active_player
 	if target == null or not is_instance_valid(target):
 		return
 	var tpos: Vector3 = target.global_position
+	if stars >= 2 and _swat_escalation_level < 2:
+		_swat_escalation_level = 2
+		var sp2: Dictionary = _pick_safe_reinforcement_spawn(tpos, 202 + _agents.size())
+		_spawn_pursuit_unit("EscalationCruiser", "police", sp2["pos"] as Vector3, 78.0, float(sp2.get("yaw_deg", 0.0)))
 	if stars >= 3 and _swat_escalation_level < 3:
 		_swat_escalation_level = 3
-		_spawn_pursuit_unit("EscalationMotoPolice", "moto_police", tpos + Vector3(48.0, 0.12, -32.0), 82.0)
+		var sp3: Dictionary = _pick_safe_reinforcement_spawn(tpos, 303 + _agents.size())
+		_spawn_pursuit_unit("EscalationMotoPolice", "moto_police", sp3["pos"] as Vector3, 86.0, float(sp3.get("yaw_deg", 0.0)))
 		EventBus.notification_toast.emit("تحذير 3★: دراجات الشرطة السريعة انضمت للمطاردة!", Color(0.32, 0.72, 1.0))
 	if stars >= 4 and _swat_escalation_level < 4:
 		_swat_escalation_level = 4
-		_spawn_pursuit_unit("EscalationSWAT4x4", "swat_tactical_4x4", tpos + Vector3(-56.0, 0.14, 38.0), 76.0)
+		var sp4: Dictionary = _pick_safe_reinforcement_spawn(tpos, 404 + _agents.size())
+		_spawn_pursuit_unit("EscalationSWAT4x4", "swat_tactical_4x4", sp4["pos"] as Vector3, 76.0, float(sp4.get("yaw_deg", 0.0)))
 		EventBus.notification_toast.emit("تحذير 4★: مدرعات SWAT التكتيكية تطاردك!", Color(1.0, 0.56, 0.18))
 	if stars >= 5 and _swat_escalation_level < 5:
 		_swat_escalation_level = 5
-		_spawn_pursuit_unit("EscalationSWAT8x8", "swat_heavy_8x8", tpos + Vector3(62.0, 0.16, 48.0), 70.0)
+		var sp5: Dictionary = _pick_safe_reinforcement_spawn(tpos, 505 + _agents.size())
+		_spawn_pursuit_unit("EscalationSWAT8x8", "swat_heavy_8x8", sp5["pos"] as Vector3, 70.0, float(sp5.get("yaw_deg", 0.0)))
 		EventBus.notification_toast.emit("تحذير 5★: قوات النخبة الثقيلة 8×8 في الموقع!", Color(1.0, 0.22, 0.22))
 
-func _spawn_pursuit_unit(nm: String, arch: String, pos: Vector3, cruise_kmh: float) -> void:
-	var clamped: Vector3 = Vector3(clampf(pos.x, -1920.0, 1920.0), pos.y, clampf(pos.z, -1920.0, 1920.0))
-	var v: RaycastVehicle = _create_vehicle(nm + "_" + str(Time.get_ticks_msec() % 9999), arch, Color.WHITE, clamped, 0.0, true)
+func _spawn_pursuit_unit(nm: String, arch: String, pos: Vector3, cruise_kmh: float, yaw_deg: float = 0.0) -> void:
+	var clamped: Vector3 = Vector3(clampf(pos.x, -1920.0, 1920.0), maxf(pos.y, 0.12), clampf(pos.z, -1920.0, 1920.0))
+	var v: RaycastVehicle = _create_vehicle(nm + "_" + str(Time.get_ticks_msec() % 9999), arch, Color.WHITE, clamped, yaw_deg, true)
 	v.set_pursuit_mode(true)
 	var ag: TrafficAgent = TrafficAgent.new()
 	ag.vehicle = v
@@ -438,6 +511,7 @@ func _spawn_pursuit_unit(nm: String, arch: String, pos: Vector3, cruise_kmh: flo
 	ag.wp_index = 0
 	ag.cruise_kmh = cruise_kmh
 	ag.is_police = true
+	ag.is_emergency = true
 	_agents.append(ag)
 
 func deliver_vehicle(archetype: String, near_pos: Vector3, heading_yaw: float) -> RaycastVehicle:

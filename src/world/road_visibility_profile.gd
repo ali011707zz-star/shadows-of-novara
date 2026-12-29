@@ -38,7 +38,7 @@ static func for_preset(preset: String, vis_end: float = 410.0) -> RoadVisibility
 	p.road_surface_end = base_v + 90.0
 	p.road_surface_margin = 35.0
 	p.road_markings_end = clampf(base_v * 0.72, 190.0, 340.0)
-	p.road_markings_margin = 24.0
+	p.road_markings_margin = p.road_surface_margin
 	p.road_manholes_end = clampf(base_v * 0.36, 105.0, 175.0)
 	p.building_detail_end = base_v + 40.0
 	p.building_parapet_end = base_v + 10.0
@@ -52,6 +52,8 @@ static func for_preset(preset: String, vis_end: float = 410.0) -> RoadVisibility
 	p.hlod_end = 2650.0
 	# Use hysteresis margin (DISABLED fade_mode) on Mobile to prevent dither shimmer/overdraw on roads
 	p.fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+	p.road_markings_end = p.road_surface_end
+	p.road_markings_margin = p.road_surface_margin
 	return p
 
 ## Applies the exact synchronized road ensemble range to asphalt, sidewalks, and curbs.

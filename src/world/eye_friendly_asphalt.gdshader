@@ -23,6 +23,8 @@ uniform float markings_enabled : hint_range(0.0, 1.0) = 1.0;
 varying vec3 v_world_pos;
 varying vec3 v_local_pos;
 varying vec4 v_custom;
+varying vec2 v_ribbon_uv;
+varying vec4 v_vert_col;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -45,6 +47,8 @@ void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_local_pos = VERTEX;
 	v_custom = INSTANCE_CUSTOM;
+	v_ribbon_uv = UV;
+	v_vert_col = COLOR;
 }
 
 void fragment() {
@@ -64,13 +68,17 @@ void fragment() {
 	vec3 col = base_tint * micro_mod * macro_mod;
 	float rough = clamp(mix(roughness_base, tex_rough, 0.52 * near_factor) - (macro_n - 0.5) * 0.08, 0.62, 0.96);
 
-	// Road markings & tire wear tracks driven by INSTANCE_CUSTOM (x=width_m, y=len_m, z=road_type 0..3)
-	float rw = v_custom.x;
-	float rl = v_custom.y;
-	float rtype = v_custom.z;
-	if (markings_enabled > 0.5 && rw > 4.0 && abs(v_local_pos.y) > 0.40) {
-		float x_m = v_local_pos.x * rw;       // -rw/2 .. +rw/2 across road
-		float z_m = (v_local_pos.z + 0.5) * rl;
+	// Road markings & tire wear tracks: supports BOTH RoadRibbonBuilder ArrayMesh (COLOR.a > 0.5)
+	// and legacy MultiMesh INSTANCE_CUSTOM (x=width_m, y=len_m, z=road_type 0..3).
+	bool is_ribbon = v_vert_col.a > 0.5;
+	float rw = is_ribbon ? (v_vert_col.r * 32.0) : v_custom.x;
+	float rl = is_ribbon ? 256.0 : v_custom.y;
+	float rtype = is_ribbon ? (v_vert_col.g * 4.0) : v_custom.z;
+	float cap_keep = is_ribbon ? v_vert_col.b : 1.0;
+	bool valid_top = is_ribbon ? (rw > 4.0) : (rw > 4.0 && abs(v_local_pos.y) > 0.40);
+	if (markings_enabled > 0.5 && valid_top) {
+		float x_m = is_ribbon ? ((v_ribbon_uv.x - 0.5) * rw) : (v_local_pos.x * rw);
+		float z_m = is_ribbon ? (v_ribbon_uv.y * 8.0) : ((v_local_pos.z + 0.5) * rl);
 		float half_w = rw * 0.5;
 		float abs_x = abs(x_m);
 		float edge_dist = half_w - abs_x;
@@ -88,7 +96,7 @@ void fragment() {
 		float dash_phase = fract(z_m / 9.0);
 		float dash_mask = smoothstep(0.02, 0.05, dash_phase) * (1.0 - smoothstep(0.36, 0.39, dash_phase));
 		// Avoid painting stripes right at segment intersection caps (first/last 4m)
-		float cap_mask = smoothstep(1.5, 4.2, z_m) * smoothstep(1.5, 4.2, rl - z_m);
+		float cap_mask = is_ribbon ? cap_keep : (smoothstep(1.5, 4.2, z_m) * smoothstep(1.5, 4.2, rl - z_m));
 		float paint_wear = mix(0.86, 1.0, smooth_noise(v_world_pos.xz * 0.9));
 
 		vec3 white_paint = vec3(0.84, 0.84, 0.81) * paint_wear;
@@ -126,7 +134,7 @@ void fragment() {
 		}
 
 		// Fade road paint smoothly at extreme distance to prevent aliasing
-		float mark_dist_fade = 1.0 - smoothstep(140.0, 290.0, cam_dist);
+		float mark_dist_fade = 1.0 - smoothstep(380.0, 540.0, cam_dist);
 		paint_mask *= mark_dist_fade;
 		col = mix(col, paint_col, paint_mask);
 		rough = mix(rough, 0.78, paint_mask);

@@ -24,6 +24,8 @@ var manifest: Dictionary = {}
 
 var _hlod: CityHLOD = null
 var sidewalk_graph: SidewalkNavGraph = SidewalkNavGraph.new()
+var traffic_router: RoadTrafficRouter = RoadTrafficRouter.new()
+var _pending_hlod_mask: Dictionary = {}
 var _chunks_root: Node3D = null
 var _loaded_chunks: Dictionary = {}       # Vector2i -> CityChunkBuilder
 var _building_chunks: Dictionary = {}     # Vector2i -> CityChunkBuilder
@@ -308,7 +310,7 @@ func _process(delta: float) -> void:
 		_finalize_chunk(fc, cb_done)
 
 	# 2. Start at most 1 new chunk from the forward-prioritized load queue per frame
-	if remaining_budget > 8 and _building_chunks.size() < 2 and not _load_queue.is_empty():
+	if _last_frame_nodes_created <= 12 and remaining_budget > 18 and _building_chunks.size() < 2 and not _load_queue.is_empty():
 		var next_c: Vector2i = _load_queue.pop_front()
 		if not _loaded_chunks.has(next_c) and not _building_chunks.has(next_c):
 			var nb: CityChunkBuilder = _start_chunk_builder(next_c)
@@ -329,11 +331,16 @@ func _process(delta: float) -> void:
 		if uc != _current_chunk:
 			_unload_chunk_now(uc)
 
-	# 4. Smoothly fade-in newly loaded chunks via Bayer dither shader (zero pop-in!)
-	for b_var: Variant in _loaded_chunks.values():
-		var cb: CityChunkBuilder = b_var as CityChunkBuilder
+	# 4. Smoothly fade-in newly loaded chunks & mask HLOD ONLY once detailed chunk is solid (>= 0.85)!
+	for k_var: Variant in _loaded_chunks.keys():
+		var c_key: Vector2i = k_var as Vector2i
+		var cb: CityChunkBuilder = _loaded_chunks[c_key] as CityChunkBuilder
 		if cb != null and cb.fade_progress < 1.0:
 			cb.set_fade_alpha(cb.fade_progress + delta * FADE_IN_SPEED)
+		if cb != null and _pending_hlod_mask.has(c_key) and cb.fade_progress >= 0.85:
+			_pending_hlod_mask.erase(c_key)
+			if _hlod != null:
+				_hlod.set_chunk_loaded(c_key.x, c_key.y, true)
 
 func _poll_threaded_loader() -> void:
 	if _threaded_pending.is_empty():
@@ -438,11 +445,15 @@ func _finalize_chunk(c: Vector2i, cb: CityChunkBuilder) -> void:
 		return
 	# Deterministic load order: data -> roads/colliders -> sidewalk nav graph -> buildings/details -> mask HLOD
 	sidewalk_graph.register_chunk(c, cb.chunk_data)
+	traffic_router.register_chunk(c, cb.chunk_data)
 	cb.set_night_emission(_night_emission)
 	_loaded_chunks[c] = cb
 	_total_loads += 1
-	if _hlod != null:
-		_hlod.set_chunk_loaded(c.x, c.y, true)
+	if cb.fade_progress >= 0.85:
+		if _hlod != null:
+			_hlod.set_chunk_loaded(c.x, c.y, true)
+	else:
+		_pending_hlod_mask[c] = true
 	_restore_chunk_parked_vehicles(c, cb.chunk_data)
 	EventBus.chunk_loaded.emit(c.x, c.y)
 
@@ -452,12 +463,14 @@ func _unload_chunk_now(c: Vector2i) -> void:
 	if not _loaded_chunks.has(c):
 		return
 	# Safe unload order: restore HLOD FIRST -> save vehicles -> unregister nav -> notify peds -> free chunk
+	_pending_hlod_mask.erase(c)
 	if _hlod != null:
 		_hlod.set_chunk_loaded(c.x, c.y, false)
 	_save_and_release_chunk_parked_vehicles(c)
 	var cb: CityChunkBuilder = _loaded_chunks[c] as CityChunkBuilder
 	_loaded_chunks.erase(c)
 	sidewalk_graph.unregister_chunk(c)
+	traffic_router.unregister_chunk(c)
 	_total_unloads += 1
 	EventBus.chunk_unloaded.emit(c.x, c.y)
 	if cb != null and cb.root != null and is_instance_valid(cb.root):
@@ -525,3 +538,24 @@ func get_loaded_landmark_count() -> int:
 		if cb != null:
 			total += cb.get_landmark_count()
 	return total
+
+
+func get_district_id_at(world_pos: Vector3) -> String:
+	var c: Vector2i = world_to_chunk(world_pos)
+	if _loaded_chunks.has(c):
+		var cb: CityChunkBuilder = _loaded_chunks[c] as CityChunkBuilder
+		if cb != null:
+			return String(cb.chunk_data.get("district", "downtown"))
+	var dists: Array = manifest.get("districts", []) as Array
+	var best_id: String = "downtown"
+	var best_d2: float = 1e18
+	for dv: Variant in dists:
+		var d: Dictionary = dv as Dictionary
+		var ctr: Array = d.get("center", [0.0, 0.0]) as Array
+		var cx: float = float(ctr[0]) if ctr.size() > 0 else 0.0
+		var cz: float = float(ctr[1]) if ctr.size() > 1 else 0.0
+		var d2: float = (world_pos.x - cx) * (world_pos.x - cx) + (world_pos.z - cz) * (world_pos.z - cz)
+		if d2 < best_d2:
+			best_d2 = d2
+			best_id = String(d.get("id", "downtown"))
+	return best_id

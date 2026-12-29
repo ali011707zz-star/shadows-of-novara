@@ -49,6 +49,7 @@ func _ready() -> void:
 	_world_streamer.name = "WorldStreamer"
 	city_root.add_child(_world_streamer)
 	_world_streamer.setup(Callable(_traffic_manager, "spawn_chunk_parked_vehicle"))
+	_traffic_manager.bind_world_streamer(_world_streamer)
 
 	# 4. Initialize Diverse Animated Citizens (Rocketbox + 8 rigged Vinish.dev people)
 	_pedestrian_manager = PedestrianManager.new()

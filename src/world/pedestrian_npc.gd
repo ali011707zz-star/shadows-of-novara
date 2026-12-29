@@ -24,7 +24,9 @@ const CHARACTER_MODELS: Dictionary = {
 	"security_officer":    PEOPLE_BASE + "soldier.glb",
 }
 
-const ACTIVE_DIST_SQ: float = 84.0 * 84.0
+const LOD_NEAR_DIST_SQ: float = 34.0 * 34.0
+const LOD_MID_DIST_SQ: float = 76.0 * 76.0
+const ACTIVE_DIST_SQ: float = 122.0 * 122.0
 const IK_ENABLE_DIST_SQ: float = 32.0 * 32.0
 const IK_DISABLE_DIST_SQ: float = 36.0 * 36.0
 const GRAVITY: float = 19.6
@@ -32,7 +34,7 @@ const CROSSWALK_YIELD_DIST: float = 14.5
 
 static var _model_cache: Dictionary = {}
 
-enum PedState { WALK, JOG, IDLE_WAIT, CROSSWALK_WAIT, PANIC_FLEE }
+enum PedState { WALK, JOG, IDLE_WAIT, CROSSWALK_WAIT, PANIC_FLEE, SHOP_BROWSE, BENCH_REST }
 
 var _route: PackedVector3Array = PackedVector3Array()
 var _wp_idx: int = 0
@@ -67,6 +69,8 @@ var _desired_vel: Vector3 = Vector3.ZERO
 var _actual_hspeed: float = 0.0
 var _is_active_near_viewer: bool = true
 var _nav_seed: int = 1
+var _lod_tier: int = 0
+var _lod_tick: int = 0
 
 static func get_character_types() -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()
@@ -135,6 +139,35 @@ func get_nav_node_id() -> String:
 
 func get_next_nav_node_id() -> String:
 	return _next_node_id
+
+func get_lod_tier() -> int:
+	return _lod_tier
+
+func set_jogger_mode(enable: bool) -> void:
+	_is_jogger = enable or (_character_type == "runner_woman")
+	if _is_jogger and _state == PedState.WALK:
+		_state = PedState.JOG
+
+## Dynamically relocates a pooled out-of-range citizen onto an active loaded sidewalk node.
+func relocate_to_sidewalk(node_id: String, graph: SidewalkNavGraph, as_jogger: bool = false) -> bool:
+	if graph == null or node_id.is_empty():
+		return false
+	var wp: Vector3 = graph.get_node_pos(node_id)
+	_nav_graph = graph
+	_cur_node_id = node_id
+	_prev_node_id = ""
+	_nav_seed += 7
+	_next_node_id = graph.pick_next_node(_cur_node_id, "", _nav_seed)
+	global_position = Vector3(wp.x, wp.y + 0.04, wp.z)
+	velocity = Vector3.ZERO
+	_desired_vel = Vector3.ZERO
+	_has_rvo_vel = false
+	_is_jogger = as_jogger or (_character_type == "runner_woman")
+	_state = PedState.JOG if _is_jogger else PedState.WALK
+	_state_timer = 0.0
+	_wait_cooldown = 7.0 + float(_nav_seed % 11)
+	_snap_to_ground_once()
+	return true
 
 func get_ground_clearance_error() -> float:
 	if not is_inside_tree():
@@ -280,7 +313,7 @@ func _apply_visual_setup(root_node: Node) -> void:
 		var n: Node = stack.pop_back()
 		if n is MeshInstance3D:
 			var mi: MeshInstance3D = n as MeshInstance3D
-			mi.visibility_range_end = 98.0
+			mi.visibility_range_end = 126.0
 			mi.visibility_range_end_margin = 12.0
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if _is_rocketbox and mi.mesh != null:
@@ -330,6 +363,7 @@ func _physics_process(delta: float) -> void:
 	if viewer != null and is_instance_valid(viewer):
 		var dsq: float = global_position.distance_squared_to(viewer.global_position)
 		if dsq > ACTIVE_DIST_SQ:
+			_lod_tier = 2
 			_is_active_near_viewer = false
 			_desired_vel = Vector3.ZERO
 			_actual_hspeed = 0.0
@@ -338,6 +372,15 @@ func _physics_process(delta: float) -> void:
 			if _anim_player != null and _anim_player.is_playing():
 				_anim_player.pause()
 			return
+		if dsq <= LOD_NEAR_DIST_SQ:
+			_lod_tier = 0
+		elif dsq <= LOD_MID_DIST_SQ:
+			_lod_tier = 1
+		else:
+			_lod_tier = 2
+			_lod_tick = (_lod_tick + 1) % 3
+			if _lod_tick != 0:
+				return
 		_is_active_near_viewer = true
 		if _anim_player != null and not _anim_player.is_playing():
 			_anim_player.play()

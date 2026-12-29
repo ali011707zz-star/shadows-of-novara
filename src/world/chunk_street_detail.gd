@@ -8,6 +8,22 @@ extends RefCounted
 
 const PROPS_DIR: String = "res://src/assets/mit/gridfall_props/"
 const TREES_DIR: String = "res://src/assets/cc_by/trees/"
+const ARABIC_FONT_PATH: String = "res://src/assets/fonts/IBMPlexSansArabic-SemiBold.ttf"
+const DISTRICT_ARABIC_NAMES: Dictionary = {
+	"downtown": "وسط المدينة — شارع النور",
+	"midtown": "ميدتاون — الجادة المركزية",
+	"financial": "الحي المالي — برج نوفارا",
+	"old_town": "البلدة القديمة — السوق التراثي",
+	"central_park": "الحديقة المركزية",
+	"beach_riviera": "كورنيش الريفييرا",
+	"yacht_marina": "مرسى اليخوت",
+	"airport": "مطار نوفارا الدولي",
+	"industrial": "المنطقة الصناعية",
+	"drift_harbor": "ميناء الدرفت",
+	"race_circuit": "حلبة نوفارا للسباقات",
+	"stunt_park": "ساحة الاستعراضات",
+	"desert_city": "المدينة الصحراوية",
+}
 
 static var _unit_box: BoxMesh = null
 static var _unit_cyl: CylinderMesh = null
@@ -152,6 +168,34 @@ static func build_intersections_and_furniture(
 			if detail_scale >= 0.8 and _spawn_prop(root, PROPS_DIR + "bench_park.glb", Vector3(px + 2.8, 0.11, pz), rad_to_deg(v), 1.0, vp.prop_small_end):
 				created += 1
 				spawned += 1
+	# 4. Arabic District Street Sign at primary intersection of each chunk (zero-bloat 1 sign/chunk!)
+	if not inters.is_empty():
+		var it0: Array = inters[0] as Array
+		if it0.size() >= 3:
+			var dist_id: String = String(chunk_data.get("district", "downtown"))
+			var sign_txt: String = String(chunk_data.get("district_ar", DISTRICT_ARABIC_NAMES.get(dist_id, "مدينة نوفارا")))
+			var ix0: float = float(it0[0])
+			var iz0: float = float(it0[1])
+			var off0: float = clampf(float(it0[2]), 10.0, 22.0) * 0.5 + 2.1
+			var lbl: Label3D = Label3D.new()
+			lbl.name = "DistrictStreetSign"
+			lbl.text = sign_txt
+			lbl.pixel_size = 0.012
+			lbl.font_size = 28
+			lbl.modulate = Color(0.96, 0.98, 1.0)
+			lbl.outline_modulate = Color(0.05, 0.14, 0.24)
+			lbl.outline_size = 8
+			lbl.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+			lbl.position = Vector3(ix0 + off0, 3.65, iz0 + off0)
+			lbl.visibility_range_end = minf(vp.prop_large_end, 130.0)
+			lbl.visibility_range_end_margin = 16.0
+			if ResourceLoader.exists(ARABIC_FONT_PATH):
+				var fnt: Font = load(ARABIC_FONT_PATH) as Font
+				if fnt != null:
+					lbl.font = fnt
+			root.add_child(lbl)
+			created += 1
+
 	return created
 
 static func _spawn_prop(root: Node3D, path: String, pos: Vector3, yaw_deg: float, sc: float, vis_end: float) -> bool:

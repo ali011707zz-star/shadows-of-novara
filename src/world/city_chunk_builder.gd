@@ -156,15 +156,14 @@ func step_build(node_budget: int) -> int:
 	if _stage == 1:
 		created += _build_buildings_visuals()
 		_stage = 2
-		if created >= node_budget:
-			return created
+		return created
 	if _stage == 2:
 		created += _build_props_visuals()
 		_stage = 3
-		if created >= node_budget:
-			return created
+		return created
 	if _stage == 3:
-		created += _build_building_colliders(maxi(node_budget - created, 8))
+		var col_bud: int = maxi(node_budget - created, 4)
+		created += _build_building_colliders(col_bud)
 		if _bldg_col_idx >= (chunk_data.get("buildings", []) as Array).size():
 			_stage = 4
 		if created >= node_budget:
@@ -182,151 +181,14 @@ func step_build(node_budget: int) -> int:
 	return created
 
 func _build_roads_and_sidewalks() -> int:
-	var roads: Array = chunk_data.get("roads", []) as Array
-	if roads.is_empty():
-		return 0
-	var mm_road: MultiMesh = MultiMesh.new()
-	mm_road.transform_format = MultiMesh.TRANSFORM_3D
-	mm_road.use_custom_data = true
-	mm_road.mesh = _unit_box
-	mm_road.instance_count = roads.size()
-
-	var mm_sw: MultiMesh = MultiMesh.new()
-	mm_sw.transform_format = MultiMesh.TRANSFORM_3D
-	mm_sw.mesh = _unit_box
-	mm_sw.instance_count = roads.size() * 2
-
-	var mm_curb: MultiMesh = MultiMesh.new()
-	mm_curb.transform_format = MultiMesh.TRANSFORM_3D
-	mm_curb.mesh = _unit_box
-	mm_curb.instance_count = roads.size() * 2
-
-	for i: int in range(roads.size()):
-		var r: Array = roads[i] as Array
-		var x1: float = float(r[0])
-		var z1: float = float(r[1])
-		var x2: float = float(r[2])
-		var z2: float = float(r[3])
-		var rw: float = float(r[4])
-		var rtype_str: String = String(r[5]) if r.size() > 5 else "secondary"
-		var rtype_id: float = 0.0
-		if rtype_str == "highway":
-			rtype_id = 3.0
-		elif rtype_str == "primary":
-			rtype_id = 2.0
-		elif rtype_str == "secondary":
-			rtype_id = 1.0
-		var dx: float = x2 - x1
-		var dz: float = z2 - z1
-		var seg_raw: float = maxf(Vector2(dx, dz).length(), 1.0)
-		var seg_l: float = seg_raw + 3.0
-		var ang: float = atan2(dx, dz)
-		var mx: float = 0.5 * (x1 + x2)
-		var mz: float = 0.5 * (z1 + z2)
-		var basis_r: Basis = Basis(Vector3.UP, ang).scaled(Vector3(rw, 0.04, seg_l))
-		mm_road.set_instance_transform(i, Transform3D(basis_r, Vector3(mx, 0.025, mz)))
-		mm_road.set_instance_custom_data(i, Color(rw, seg_l, rtype_id, 0.0))
-
-		# Raised PBR sidewalks + stone curb edge strips flanking each road segment
-		var nx: float = -dz / maxf(seg_raw, 0.01)
-		var nz: float = dx / maxf(seg_raw, 0.01)
-		var sw_w: float = 2.6
-		var off: float = rw * 0.5 + sw_w * 0.5
-		var basis_s: Basis = Basis(Vector3.UP, ang).scaled(Vector3(sw_w, 0.10, seg_l))
-		mm_sw.set_instance_transform(i * 2, Transform3D(basis_s, Vector3(mx + nx * off, 0.06, mz + nz * off)))
-		mm_sw.set_instance_transform(i * 2 + 1, Transform3D(basis_s, Vector3(mx - nx * off, 0.06, mz - nz * off)))
-
-		var curb_off: float = rw * 0.5 + 0.14
-		var basis_c: Basis = Basis(Vector3.UP, ang).scaled(Vector3(0.28, 0.14, seg_l))
-		mm_curb.set_instance_transform(i * 2, Transform3D(basis_c, Vector3(mx + nx * curb_off, 0.075, mz + nz * curb_off)))
-		mm_curb.set_instance_transform(i * 2 + 1, Transform3D(basis_c, Vector3(mx - nx * curb_off, 0.075, mz - nz * curb_off)))
-
-	var created_nodes: int = 3
-	var mmi_r: MultiMeshInstance3D = MultiMeshInstance3D.new()
-	mmi_r.name = "Roads"
-	mmi_r.multimesh = mm_road
-	mmi_r.material_override = _shared_asphalt_mat
-	mmi_r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_vis_profile.apply_road_ensemble(mmi_r)
-	root.add_child(mmi_r)
-
-	var mmi_s: MultiMeshInstance3D = MultiMeshInstance3D.new()
-	mmi_s.name = "Sidewalks"
-	mmi_s.multimesh = mm_sw
-	mmi_s.material_override = _shared_sidewalk_mat
-	mmi_s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_vis_profile.apply_road_ensemble(mmi_s)
-	root.add_child(mmi_s)
-
-	var mmi_c: MultiMeshInstance3D = MultiMeshInstance3D.new()
-	mmi_c.name = "RoadCurbs"
-	mmi_c.multimesh = mm_curb
-	mmi_c.material_override = _shared_curb_mat
-	mmi_c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_vis_profile.apply_road_ensemble(mmi_c)
-	root.add_child(mmi_c)
-
-	# Intersection corner asphalt aprons (unified road ensemble range -> zero seam gaps!)
-	var inters: Array = chunk_data.get("intersections", []) as Array
-	if not inters.is_empty():
-		var mm_ap: MultiMesh = MultiMesh.new()
-		mm_ap.transform_format = MultiMesh.TRANSFORM_3D
-		mm_ap.use_custom_data = true
-		mm_ap.mesh = _unit_box
-		mm_ap.instance_count = inters.size()
-		for ii: int in range(inters.size()):
-			var it: Array = inters[ii] as Array
-			var ix: float = float(it[0])
-			var iz: float = float(it[1])
-			var irw: float = clampf(float(it[2]), 10.0, 22.0) + 3.2
-			mm_ap.set_instance_transform(ii, Transform3D(Basis().scaled(Vector3(irw, 0.038, irw)), Vector3(ix, 0.022, iz)))
-			mm_ap.set_instance_custom_data(ii, Color(irw, irw, 0.0, 0.0))
-		var mmi_ap: MultiMeshInstance3D = MultiMeshInstance3D.new()
-		mmi_ap.name = "IntersectionAprons"
-		mmi_ap.multimesh = mm_ap
-		mmi_ap.material_override = _shared_asphalt_mat
-		mmi_ap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_vis_profile.apply_road_ensemble(mmi_ap)
-		root.add_child(mmi_ap)
-		created_nodes += 1
-
-	# Physical raised sidewalk slabs (y=0.11m top surface) for real CharacterBody3D & Foot IK stepping!
-	var sw_body: StaticBody3D = StaticBody3D.new()
-	sw_body.name = "SidewalkColliders"
-	sw_body.collision_layer = 1
-	sw_body.collision_mask = 0
-	var max_sw_cols: int = mini(roads.size(), 24)
-	for i: int in range(max_sw_cols):
-		var r: Array = roads[i] as Array
-		var x1: float = float(r[0])
-		var z1: float = float(r[1])
-		var x2: float = float(r[2])
-		var z2: float = float(r[3])
-		var rw: float = float(r[4])
-		var dx: float = x2 - x1
-		var dz: float = z2 - z1
-		var seg_raw: float = Vector2(dx, dz).length()
-		if seg_raw < 3.0:
-			continue
-		var seg_l: float = seg_raw + 2.0
-		var ang: float = atan2(dx, dz)
-		var mx: float = 0.5 * (x1 + x2)
-		var mz: float = 0.5 * (z1 + z2)
-		var nx: float = -dz / seg_raw
-		var nz: float = dx / seg_raw
-		var sw_w: float = 2.6
-		var off: float = rw * 0.5 + sw_w * 0.5
-		var rot_b: Basis = Basis(Vector3.UP, ang)
-		var bs: BoxShape3D = BoxShape3D.new()
-		bs.size = Vector3(sw_w, 0.11, seg_l)
-		for side: float in [-1.0, 1.0]:
-			var cs: CollisionShape3D = CollisionShape3D.new()
-			cs.shape = bs
-			cs.transform = Transform3D(rot_b, Vector3(mx + nx * off * side, 0.055, mz + nz * off * side))
-			sw_body.add_child(cs)
-	root.add_child(sw_body)
-	created_nodes += 1
-	return created_nodes
+	return RoadRibbonBuilder.build_chunk_road_network(
+		root,
+		chunk_data,
+		_shared_asphalt_mat,
+		_shared_sidewalk_mat,
+		_shared_curb_mat,
+		_vis_profile
+	)
 
 func _build_buildings_visuals() -> int:
 	var bldgs: Array = chunk_data.get("buildings", []) as Array
@@ -348,8 +210,8 @@ func _build_buildings_visuals() -> int:
 		var bh: float = float(b[4])
 		var ang: float = float(b[5])
 		var style: String = String(b[6])
-		var has_awning: int = int(b[8])
-		var roof_type: int = int(b[9])
+		var has_awning: int = int(b[8]) if b.size() > 8 else 0
+		var roof_type: int = int(b[9]) if b.size() > 9 else 0
 		if not by_style.has(style):
 			by_style[style] = []
 		var rot_b: Basis = Basis(Vector3.UP, -ang)

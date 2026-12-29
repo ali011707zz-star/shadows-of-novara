@@ -308,3 +308,24 @@ func get_stats() -> Dictionary:
 		"portals": portal_count,
 		"crosswalks": cw_count,
 	}
+
+
+## Returns loaded sidewalk node IDs inside ring [min_dist..max_dist] around `center` for dynamic crowd pooling.
+func pick_spawn_nodes_in_ring(center: Vector3, min_dist: float, max_dist: float, max_count: int = 12) -> Array[String]:
+	var out: Array[String] = []
+	var min_sq: float = min_dist * min_dist
+	var max_sq: float = max_dist * max_dist
+	for nid_v: Variant in _nodes.keys():
+		var nid: String = String(nid_v)
+		var nd: Dictionary = _nodes[nid] as Dictionary
+		if nd.is_empty() or (nd.get("neighbors", []) as Array).is_empty():
+			continue
+		var npos: Vector3 = nd["pos"] as Vector3
+		var dx: float = npos.x - center.x
+		var dz: float = npos.z - center.z
+		var d2: float = dx * dx + dz * dz
+		if d2 >= min_sq and d2 <= max_sq:
+			out.append(nid)
+			if out.size() >= max_count * 4:
+				break
+	return out

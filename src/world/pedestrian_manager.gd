@@ -9,6 +9,24 @@ var _quality_limit: int = 36
 var rvo_solver: CrowdRVOSolver = CrowdRVOSolver.new()
 var _world_streamer: WorldStreamer = null
 var _last_rvo_stats: Dictionary = {}
+var _pool_timer: float = 0.0
+var _pool_relocations: int = 0
+var _pool_seed: int = 11
+
+const DISTRICT_DENSITY: Dictionary = {
+	"downtown": 1.00,
+	"commercial": 1.00,
+	"residential": 0.90,
+	"marina": 0.88,
+	"beach_riviera": 0.86,
+	"parkland": 0.85,
+	"suburbs": 0.72,
+	"desert_city": 0.65,
+	"airport": 0.62,
+	"drift_harbor": 0.55,
+	"race_circuit": 0.55,
+	"stunt_park": 0.52,
+}
 
 const OUTFIT_TINTS: Array[Color] = [
 	Color(0.75, 0.85, 1.0),
@@ -207,7 +225,7 @@ func _on_chunk_changed(_cx: int, _cz: int) -> void:
 		if is_instance_valid(p):
 			p.on_chunk_handoff(graph)
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if _pedestrians.is_empty():
 		return
 	var viewer: Node3D = GameManager.active_vehicle if GameManager.is_driving() else GameManager.active_player
@@ -226,12 +244,62 @@ func _physics_process(_delta: float) -> void:
 		var is_act: bool = p.visible and p.is_active_near_viewer()
 		rvo_solver.set_agent_state(aid, p.global_position, p.velocity, p.get_desired_velocity(), is_act)
 	_last_rvo_stats = rvo_solver.step(focus_pos, obstacles)
+	_pool_timer += delta
+	if _pool_timer >= 1.2:
+		_pool_timer = 0.0
+		_rebalance_pooled_crowd(focus_pos)
 	for p: PedestrianNPC in _pedestrians:
 		if not is_instance_valid(p) or not p.visible:
 			continue
 		var aid: int = p.get_rvo_agent_id()
 		if aid >= 0:
 			p.set_rvo_safe_velocity(rvo_solver.get_safe_velocity(aid))
+
+func _rebalance_pooled_crowd(focus_pos: Vector3) -> void:
+	if _world_streamer == null:
+		return
+	var graph: SidewalkNavGraph = _world_streamer.get_sidewalk_graph()
+	if graph == null or graph.get_node_count() < 4:
+		return
+	var dist_id: String = _world_streamer.get_district_id_at(focus_pos)
+	var density_mult: float = float(DISTRICT_DENSITY.get(dist_id, 0.78))
+	var desired_near: int = clampi(int(round(float(_quality_limit) * density_mult)), 8, _quality_limit)
+	var near_count: int = 0
+	var far_pool: Array[PedestrianNPC] = []
+	for p: PedestrianNPC in _pedestrians:
+		if not is_instance_valid(p) or not p.visible:
+			continue
+		var d2: float = Vector2(p.global_position.x - focus_pos.x, p.global_position.z - focus_pos.z).length_squared()
+		if d2 <= 118.0 * 118.0:
+			near_count += 1
+		elif d2 >= 145.0 * 145.0:
+			far_pool.append(p)
+	var deficit: int = mini(desired_near - near_count, mini(far_pool.size(), 4))
+	if deficit <= 0:
+		return
+	var cands: Array[String] = graph.pick_spawn_nodes_in_ring(focus_pos, 32.0, 96.0, deficit + 4)
+	if cands.is_empty():
+		return
+	var jog_zone: bool = (dist_id == "parkland" or dist_id == "beach_riviera" or dist_id == "marina")
+	for i: int in range(deficit):
+		var ped: PedestrianNPC = far_pool[i]
+		_pool_seed += 13
+		var nid: String = cands[_pool_seed % cands.size()]
+		var make_jogger: bool = jog_zone and ((_pool_seed % 3) == 0)
+		if ped.relocate_to_sidewalk(nid, graph, make_jogger):
+			_pool_relocations += 1
+
+func get_nearby_active_count(focus_pos: Vector3, radius: float = 122.0) -> int:
+	var r2: float = radius * radius
+	var c: int = 0
+	for p: PedestrianNPC in _pedestrians:
+		if is_instance_valid(p) and p.visible:
+			if Vector2(p.global_position.x - focus_pos.x, p.global_position.z - focus_pos.z).length_squared() <= r2:
+				c += 1
+	return c
+
+func get_pool_relocation_count() -> int:
+	return _pool_relocations
 
 func get_rvo_solver() -> CrowdRVOSolver:
 	return rvo_solver
