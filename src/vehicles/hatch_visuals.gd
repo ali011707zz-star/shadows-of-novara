@@ -112,15 +112,15 @@ static func _setup_vinish_vehicle(
 	# 1. Bind hinged doors & steering wheel across all Vinish naming conventions
 	result["door_fl"] = _find_first(car_model, ["Door_FL", "Door_L", "Door_a"])
 	result["door_fr"] = _find_first(car_model, ["Door_FR", "Door_R", "Door_b"])
-	result["steer_wheel"] = _find_first(car_model, ["Steering_Wheel", "Cockpit_Steer"])
+	result["steer_wheel"] = _find_first(car_model, ["Steering_Wheel", "Cockpit_Steer", "Handlebar"])
 	result["wheel_spin_axis"] = "x"
 	# In Vinish GLBs (+Z forward, +X left), swinging FL door outward uses +Y rotation in GLB local space!
 	result["door_swing_sign"] = 1.0
 
 	# 2. Discover & bind 4 primary wheels (plus any extra axles on 6/8-wheel trucks)
-	var fl_node: Node3D = _find_first(car_model, ["Wheel_FL", "Wheel_Front_L", "Wheel_1_Left"])
+	var fl_node: Node3D = _find_first(car_model, ["Wheel_FL", "Wheel_Front_L", "Wheel_1_Left", "Wheel_Front"])
 	var fr_node: Node3D = _find_first(car_model, ["Wheel_FR", "Wheel_Front_R", "Wheel_1_Right"])
-	var rl_node: Node3D = _find_first(car_model, ["Wheel_RL", "Wheel_Rear_L", "Wheel_2_Left"])
+	var rl_node: Node3D = _find_first(car_model, ["Wheel_RL", "Wheel_Rear_L", "Wheel_2_Left", "Wheel_Rear"])
 	var rr_node: Node3D = _find_first(car_model, ["Wheel_RR", "Wheel_Rear_R", "Wheel_2_Right"])
 	var found_wheels: Array[Node3D] = [fl_node, fr_node, rl_node, rr_node]
 

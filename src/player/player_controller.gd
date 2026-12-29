@@ -202,11 +202,33 @@ func _tick_in_vehicle() -> void:
 		return
 	var wp: Dictionary = _target_car.call("get_door_waypoints", true)
 	var seat_pos: Vector3 = wp["driver_seat"] as Vector3
-	global_transform = Transform3D(_target_car.global_transform.basis, seat_pos)
+	var sp: Dictionary = _target_car.call("get_seat_profile") if _target_car.has_method("get_seat_profile") else {}
+	var r_scale: float = float(sp.get("rider_scale", 1.0))
+	var seat_rot_deg: Vector3 = sp.get("seat_rot_deg", Vector3.ZERO) as Vector3
+	var lean_sync: float = float(sp.get("lean_sync", 0.0))
+	var bike_lean: float = 0.0
+	var bike_pitch: float = 0.0
+	if lean_sync > 0.01 and _target_car.has_method("get_rider_lean_rad"):
+		bike_lean = float(_target_car.call("get_rider_lean_rad")) * lean_sync
+		bike_pitch = float(_target_car.call("get_rider_pitch_rad")) * lean_sync
+	# Rotate rider cleanly around motorcycle roll/pitch pivot so pelvis stays locked ON the saddle during lean!
+	var rider_basis: Basis = _target_car.global_transform.basis
+	if absf(bike_lean) > 0.001 or absf(bike_pitch) > 0.001:
+		rider_basis = rider_basis * Basis.from_euler(Vector3(bike_pitch, 0.0, bike_lean))
+	global_transform = Transform3D(rider_basis, seat_pos)
 	visual_root.position = Vector3.ZERO
-	visual_root.rotation = Vector3.ZERO
+	visual_root.scale = Vector3.ONE * r_scale
+	# Apply per-model torso tuck/recline & subtle steering lean into handlebars
+	var steer_n: float = float(_target_car.call("get_steer_normalized")) if _target_car.has_method("get_steer_normalized") else 0.0
+	visual_root.rotation = Vector3(
+		deg_to_rad(seat_rot_deg.x),
+		deg_to_rad(seat_rot_deg.y) + steer_n * (0.14 if lean_sync > 0.5 else 0.0),
+		deg_to_rad(seat_rot_deg.z)
+	)
 	var show_driver: bool = true
-	if _target_car.has_method("has_visible_interior"):
+	if _target_car.has_method("should_show_driver"):
+		show_driver = bool(_target_car.call("should_show_driver"))
+	elif _target_car.has_method("has_visible_interior"):
 		show_driver = bool(_target_car.call("has_visible_interior"))
 	visible = show_driver
 	_play_animation("driving", 0.14, 1.0)
@@ -246,10 +268,14 @@ func _tick_entering_car(delta: float) -> void:
 			_trans_timer = 0.0
 			global_position = outside_pos
 			visual_root.rotation.y = inward_yaw
-			if _target_car.has_method("set_door_open"):
-				_target_car.call("set_door_open", _entry_is_left, 1.0)
-			EventBus.vehicle_door_open_sfx.emit()
-			_play_animation("car_enter", 0.10, 0.95)
+			var is_moto_e: bool = _target_car.has_method("is_motorcycle") and bool(_target_car.call("is_motorcycle"))
+			if not is_moto_e:
+				if _target_car.has_method("set_door_open"):
+					_target_car.call("set_door_open", _entry_is_left, 1.0)
+				EventBus.vehicle_door_open_sfx.emit()
+				_play_animation("car_enter", 0.10, 0.95)
+			else:
+				_play_animation("driving", 0.14, 1.0)
 	elif _trans_phase == 1:
 		# Phase 1: Stay outside roofline while hinged door swings wide & player begins crouching (0.28s).
 		global_position = outside_pos
@@ -266,8 +292,9 @@ func _tick_entering_car(delta: float) -> void:
 		var s: float = u * u * (3.0 - 2.0 * u)
 		var inv_s: float = 1.0 - s
 		global_position = (inv_s * inv_s) * outside_pos + (2.0 * inv_s * s) * sill_pos + (s * s) * seat_pos
-		# Keep head ducked beneath roofline as shoulders pass through doorway, rising cleanly onto seat cushion.
-		visual_root.position.y = -0.22 * sin(clampf(s * 0.85 + 0.15, 0.0, 1.0) * PI)
+		# Cars duck beneath roofline; motorcycles swing smoothly over the saddle!
+		var is_moto_m: bool = _target_car.has_method("is_motorcycle") and bool(_target_car.call("is_motorcycle"))
+		visual_root.position.y = (0.14 * sin(s * PI)) if is_moto_m else (-0.22 * sin(clampf(s * 0.85 + 0.15, 0.0, 1.0) * PI))
 		visual_root.rotation.y = lerp_angle(inward_yaw, fwd_yaw, clampf((s - 0.15) / 0.85, 0.0, 1.0))
 		if _trans_timer >= 0.66:
 			_trans_phase = 3
@@ -356,7 +383,8 @@ func _abort_vehicle_transition() -> void:
 	_entry_has_corner = false
 	visible = true
 	visual_root.position = Vector3.ZERO
-	visual_root.rotation.x = 0.0
+	visual_root.rotation = Vector3.ZERO
+	visual_root.scale = Vector3.ONE
 	collision_shape.set_deferred("disabled", false)
 	interaction_sensor.set_sensor_enabled(true)
 	camera_pivot.set_active(true)
@@ -396,6 +424,7 @@ func reset_to_transform(spawn_transform: Transform3D) -> void:
 	interaction_sensor.set_sensor_enabled(true)
 	visual_root.position = Vector3.ZERO
 	visual_root.rotation = Vector3.ZERO
+	visual_root.scale = Vector3.ONE
 	camera_pivot.set_yaw(spawn_transform.basis.get_euler().y)
 	camera_pivot.set_active(true)
 	_play_animation("idle", 0.1, 1.0)
@@ -473,7 +502,9 @@ func _on_entered_vehicle(vehicle: Node3D) -> void:
 	_sprint_override = false
 	velocity = Vector3.ZERO
 	var show_driver: bool = true
-	if vehicle != null and vehicle.has_method("has_visible_interior"):
+	if vehicle != null and vehicle.has_method("should_show_driver"):
+		show_driver = bool(vehicle.call("should_show_driver"))
+	elif vehicle != null and vehicle.has_method("has_visible_interior"):
 		show_driver = bool(vehicle.call("has_visible_interior"))
 	visible = show_driver
 	visual_root.position = Vector3.ZERO
@@ -500,10 +531,13 @@ func _on_exited_vehicle(vehicle: Node3D) -> void:
 	_trans_timer = 0.0
 	visible = true
 	visual_root.position = Vector3.ZERO
-	visual_root.rotation.x = 0.0
-	if vehicle.has_method("set_door_open"):
+	visual_root.rotation = Vector3.ZERO
+	visual_root.scale = Vector3.ONE
+	var is_moto_x: bool = vehicle.has_method("is_motorcycle") and bool(vehicle.call("is_motorcycle"))
+	if not is_moto_x and vehicle.has_method("set_door_open"):
 		vehicle.call("set_door_open", _entry_is_left, 1.0)
-	EventBus.vehicle_door_open_sfx.emit()
+	if not is_moto_x:
+		EventBus.vehicle_door_open_sfx.emit()
 	var fwd_dir: Vector3 = _door_wp.get("forward", -vehicle.global_transform.basis.z) as Vector3
 	visual_root.rotation.y = atan2(-fwd_dir.x, -fwd_dir.z)
 	camera_pivot.set_yaw(vehicle.global_transform.basis.get_euler().y)

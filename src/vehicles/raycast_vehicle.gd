@@ -69,6 +69,7 @@ var _touch_throttle: float = 0.0
 var _touch_steer: float = 0.0
 var _touch_handbrake: bool = false
 var _has_touch_override: bool = false
+var _seat_profile: Dictionary = {}
 
 
 func _ready() -> void:
@@ -110,6 +111,20 @@ func _ready() -> void:
 		_damage.call("set_health_ratio", _pending_health_ratio)
 	if not EventBus.time_of_day_changed.is_connected(_on_time_of_day_changed):
 		EventBus.time_of_day_changed.connect(_on_time_of_day_changed)
+	_seat_profile = VehicleSeatProfiles.get_profile(archetype)
+	if vehicle_camera != null:
+		vehicle_camera.follow_height = float(_seat_profile.get("camera_height", 1.72))
+		vehicle_camera.follow_distance = float(_seat_profile.get("camera_dist", 6.1))
+	if VehicleCatalog.get_vehicle_class(archetype) == "motorcycle":
+		var body_cs: CollisionShape3D = get_node_or_null("BodyCollision") as CollisionShape3D
+		if body_cs != null:
+			var bshape: BoxShape3D = BoxShape3D.new()
+			bshape.size = Vector3(0.72, 0.88, 2.05)
+			body_cs.shape = bshape
+			body_cs.position = Vector3(0.0, 0.56, 0.0)
+		var cab_cs: CollisionShape3D = get_node_or_null("CabinCollision") as CollisionShape3D
+		if cab_cs != null:
+			cab_cs.disabled = true
 	if interactable != null:
 		interactable.prompt_label = VehicleCatalog.get_prompt_label(archetype)
 		interactable.interacted.connect(_on_interacted)
@@ -122,7 +137,26 @@ func configure_vehicle(new_archetype: String, new_color: Color = Color(0.11, 0.1
 
 
 func has_visible_interior() -> bool:
-	return VehicleCatalog.has_visible_interior(archetype)
+	return should_show_driver()
+
+func should_show_driver() -> bool:
+	if _seat_profile.is_empty():
+		_seat_profile = VehicleSeatProfiles.get_profile(archetype)
+	return bool(_seat_profile.get("show_driver", true))
+
+func get_seat_profile() -> Dictionary:
+	if _seat_profile.is_empty():
+		_seat_profile = VehicleSeatProfiles.get_profile(archetype)
+	return _seat_profile
+
+func is_motorcycle() -> bool:
+	return VehicleCatalog.get_vehicle_class(archetype) == "motorcycle"
+
+func get_rider_lean_rad() -> float:
+	return _visual_roll_rad
+
+func get_rider_pitch_rad() -> float:
+	return _visual_pitch_rad
 
 
 func set_ai_enabled(enabled: bool) -> void:
@@ -265,6 +299,41 @@ func _physics_process(delta: float) -> void:
 			var sp_kmh: float = float(st_res["speed_kmh"])
 			EventBus.vehicle_telemetry_updated.emit(sp_kmh, _smoothed_throttle < -0.1, handbrake_active)
 			EventBus.vehicle_drivetrain_updated.emit(clampf(sp_kmh / maxf(config.max_speed_kmh, 1.0), 0.15, 1.0), 1 if sp_kmh < 60.0 else 4, 0.0)
+		return
+	if v_class == "motorcycle":
+		_steer_input_sm = move_toward(_steer_input_sm, raw_steer, config.steer_response * delta)
+		var m_res: Dictionary = SpecialVehiclePhysics.step_motorcycle(self, _rays, config, archetype, delta, _smoothed_throttle, _steer_input_sm, handbrake_active, engine_active)
+		_visual_roll_rad = lerpf(_visual_roll_rad, float(m_res["visual_roll"]), minf(delta * 7.5, 1.0))
+		_visual_pitch_rad = lerpf(_visual_pitch_rad, float(m_res["visual_pitch"]), minf(delta * 7.0, 1.0))
+		if car_model != null:
+			car_model.transform.basis = Basis.from_euler(Vector3(_visual_pitch_rad, 0.0, _visual_roll_rad)) * _car_model_base_basis
+		_grounded_wheels = int(m_res["grounded"])
+		var m_fwd_spd: float = linear_velocity.dot(-global_transform.basis.z)
+		_wheel_spin += (m_fwd_spd / maxf(config.wheel_radius, 0.12)) * delta
+		var f_steer: float = float(m_res["front_steer_rad"])
+		_steer_angle = f_steer
+		_steer_left_rad = f_steer
+		_steer_right_rad = f_steer
+		for wi: int in range(_model_wheels.size()):
+			var piv: Node3D = _model_wheels[wi]
+			if is_instance_valid(piv):
+				piv.rotation.y = f_steer if wi == 0 else 0.0
+				var wm: Node3D = piv.get_child(0) as Node3D
+				if wm != null:
+					wm.rotation.x = -_wheel_spin
+		_check_player_vehicle_impact()
+		if _police_red_mat != null and _police_blue_mat != null:
+			var siren_rate: float = 12.0 if _pursuit_mode else (7.5 if engine_active else 2.2)
+			_siren_phase += delta * siren_rate
+			var red_on: bool = fmod(_siren_phase, 2.0) < 1.0
+			var siren_bright: bool = engine_active or _pursuit_mode
+			_police_red_mat.emission_energy_multiplier = 6.5 if (siren_bright and red_on) else 0.4
+			_police_blue_mat.emission_energy_multiplier = 6.5 if (siren_bright and not red_on) else 0.4
+		if _is_driven:
+			var m_kmh: float = float(m_res["speed_kmh"])
+			var gear_est: int = clampi(int(m_kmh / maxf(config.max_speed_kmh / 6.0, 12.0)) + 1, 1, 6)
+			EventBus.vehicle_telemetry_updated.emit(m_kmh, m_fwd_spd < -0.4, handbrake_active)
+			EventBus.vehicle_drivetrain_updated.emit(clampf(m_kmh / maxf(config.max_speed_kmh, 1.0), 0.16, 1.0), gear_est, 0.0)
 		return
 
 	var forward_dir: Vector3 = -global_transform.basis.z
@@ -457,14 +526,22 @@ func set_touch_controls(throttle: float, steer: float, handbrake: bool) -> void:
 
 
 func get_door_waypoints(is_left: bool) -> Dictionary:
+	var sp: Dictionary = get_seat_profile()
+	var seat_local: Vector3 = sp.get("seat_pos", Vector3(-0.36, 0.17, 0.04)) as Vector3
+	var door_x: float = float(sp.get("door_side_x", 1.26))
+	var door_z: float = float(sp.get("door_z", 0.04))
 	var side: float = -1.0 if is_left else 1.0
-	var outside_raw: Vector3 = to_global(Vector3(side * 1.26, 0.0, 0.04))
+	var is_moto: bool = is_motorcycle()
+	var outside_raw: Vector3 = to_global(Vector3(side * door_x, 0.0, door_z))
+	var sill_local: Vector3 = Vector3(side * (door_x * 0.56), seat_local.y + 0.18 if is_moto else 0.06, door_z)
+	var entry_seat_local: Vector3 = seat_local if is_moto else Vector3(side * absf(seat_local.x), seat_local.y, seat_local.z)
 	return {
 		"is_left": is_left,
+		"is_motorcycle": is_moto,
 		"outside": _snap_to_ground(outside_raw),
-		"sill": to_global(Vector3(side * 0.78, 0.06, 0.04)),
-		"seat": to_global(Vector3(side * 0.36, 0.17, 0.04)),
-		"driver_seat": to_global(Vector3(-0.36, 0.17, 0.04)),
+		"sill": to_global(sill_local),
+		"seat": to_global(entry_seat_local),
+		"driver_seat": to_global(seat_local),
 		"forward": (-global_transform.basis.z).normalized(),
 		"inward": (global_transform.basis.x * (-side)).normalized(),
 		"outward": (global_transform.basis.x * side).normalized(),
@@ -511,8 +588,11 @@ func get_exit_world_position() -> Vector3:
 
 
 func get_nearest_door_info(actor_pos: Vector3) -> Dictionary:
-	var left_door: Vector3 = to_global(Vector3(-1.26, 0.0, 0.04))
-	var right_door: Vector3 = to_global(Vector3(1.26, 0.0, 0.04))
+	var sp: Dictionary = get_seat_profile()
+	var dx: float = float(sp.get("door_side_x", 1.26))
+	var dz: float = float(sp.get("door_z", 0.04))
+	var left_door: Vector3 = to_global(Vector3(-dx, 0.0, dz))
+	var right_door: Vector3 = to_global(Vector3(dx, 0.0, dz))
 	var use_left: bool = actor_pos.distance_squared_to(left_door) <= actor_pos.distance_squared_to(right_door)
 	return {"is_left": use_left, "pos": left_door if use_left else right_door}
 

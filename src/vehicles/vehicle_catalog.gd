@@ -260,7 +260,7 @@ static func get_prompt_label(archetype: String) -> String:
 	return String(PROMPT_LABELS.get(archetype, "دخول السيارة"))
 
 static func has_visible_interior(archetype: String) -> bool:
-	return archetype == "hatch" or archetype == "sedan" or get_category(archetype) == "convertible"
+	return VehicleSeatProfiles.should_show_driver(archetype)
 
 static func is_emergency(archetype: String) -> bool:
 	return archetype == "police" or archetype == "ambulance" or archetype == "fire_engine" or archetype == "moto_police" or archetype == "air_police_heli" or get_category(archetype) == "swat"
