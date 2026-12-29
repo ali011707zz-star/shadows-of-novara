@@ -78,7 +78,7 @@ func _apply_lighting(force_emit: bool) -> void:
 		var env: Environment = _world_env.environment
 		# Strong sun-vs-ambient separation gives real grounded shadows without crushing night to black.
 		env.background_energy_multiplier = lerpf(0.48, 1.08, day_factor)
-		env.ambient_light_energy = lerpf(0.42, 0.56, day_factor)
+		env.ambient_light_energy = lerpf(0.48, 0.56, day_factor)
 		var fog_day: Color = Color(0.76, 0.84, 0.94)
 		var fog_sunset: Color = Color(0.96, 0.58, 0.36)
 		var fog_night: Color = Color(0.08, 0.12, 0.24)
@@ -98,9 +98,9 @@ func _apply_lighting(force_emit: bool) -> void:
 			sky_mat.ground_bottom_color = Color(0.08, 0.09, 0.14).lerp(Color(0.26, 0.23, 0.19), day_factor)
 
 	if _window_lit_mat != null:
-		_window_lit_mat.emission_energy_multiplier = lerpf(2.1, 0.28, day_factor)
+		_window_lit_mat.emission_energy_multiplier = lerpf(2.3, 0.28, day_factor)
 	if _streamer != null and _streamer.has_method("set_night_emission"):
-		_streamer.call("set_night_emission", lerpf(1.65, 0.06, day_factor))
+		_streamer.call("set_night_emission", lerpf(2.45, 0.06, day_factor))
 	if _streamer != null and _streamer.has_method("set_night_factor"):
 		_streamer.call("set_night_factor", 1.0 - day_factor)
 

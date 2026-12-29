@@ -1,0 +1,56 @@
+{
+  "origin_units": [
+    6300.0,
+    6450.0
+  ],
+  "origin_latlon": [
+    25.193971,
+    55.271264
+  ],
+  "novara_spire_godot": [
+    297.5,
+    -341.0
+  ],
+  "raw_buildings_scanned": 44194,
+  "skipped_road_or_water": 658,
+  "skipped_hub_clearance": 0,
+  "final_buildings": 1705,
+  "final_landmarks_3d": 511,
+  "border_stitched_roads": 2264,
+  "dubai_water_polygons": 31,
+  "dubai_parks": 56,
+  "district_building_counts": {
+    "desert_city": 460,
+    "race_circuit": 125,
+    "stunt_park": 93,
+    "beach_riviera": 293,
+    "residential": 242,
+    "suburbs": 71,
+    "marina": 61,
+    "downtown": 27,
+    "parkland": 42,
+    "commercial": 80,
+    "airport": 139,
+    "drift_harbor": 72
+  },
+  "source_license": [
+    {
+      "name": "OpenStreetMap contributors",
+      "license": "ODbL-1.0",
+      "url": "https://www.openstreetmap.org/copyright",
+      "used": "Buildings, streets, water, parks"
+    },
+    {
+      "name": "Terrain Tiles (Mapzen, hosted by AWS)",
+      "license": "Various open licenses",
+      "url": "https://github.com/tilezen/joerd/blob/master/docs/attribution.md",
+      "used": "Ground heights"
+    },
+    {
+      "name": "inikitin",
+      "license": "MIT",
+      "url": "https://github.com/william-wei-zhu/opencities/blob/main/site/scripts/art/green-planet.sculta",
+      "used": "Shape of The Green Planet"
+    }
+  ]
+}

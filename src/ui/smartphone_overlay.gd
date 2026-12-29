@@ -32,6 +32,7 @@ const DELIVERY_FLEET: Array = [
 
 const CITY_DESTINATIONS: Array = [
 	["مرآب سليم (وسط المدينة)",     Vector3(0.0, 0.1, 14.0)],
+	["برج نوفارا الأيقوني (المركز)", Vector3(250.0, 0.1, -341.0)],
 	["أبراج نوفارا الشاهقة",        Vector3(0.0, 0.1, -340.0)],
 	["الشاطئ ومدينة الملاهي",       Vector3(0.0, 0.1, 1215.0)],
 	["منتجع الريفييرا الشاطئي",     Vector3(-380.0, 0.1, 1205.0)],
@@ -233,3 +234,10 @@ func _build_tools_tab() -> void:
 	_add_action_btn("تغيير وقت اليوم (نهار / غروب / ليل)", Color(1.0, 0.78, 0.34), func() -> void:
 		EventBus.time_skip_requested.emit()
 	)
+	var credits: Label = Label.new()
+	credits.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	credits.text = "المصادر والتراخيص:\nالخريطة: OpenCities (opencities.dev)، © OpenStreetMap contributors — ترخيص ODbL 1.0\nالأصول: Vinish.dev (CC BY 4.0) • Poly Haven & Quaternius (CC0) • Rocketbox (MIT) • IBM Plex Arabic (OFL)"
+	credits.add_theme_font_override("font", ARABIC_FONT)
+	credits.add_theme_font_size_override("font_size", 11)
+	credits.add_theme_color_override("font_color", Color(0.76, 0.84, 0.94, 0.90))
+	_content_box.add_child(credits)

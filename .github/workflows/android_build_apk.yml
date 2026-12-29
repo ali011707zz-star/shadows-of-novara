@@ -105,6 +105,7 @@ jobs:
       - name: Run Integration Lab & Full Smoke Test Suite
         run: |
           godot --headless --path . --script res://src/tests/integration/run_lab_tests.gd
+          godot --headless --path . --script res://src/tests/dubai_city_test.gd
           godot --headless --path . --script res://src/tests/smoke_test.gd
 
       - name: Export Debug APK
@@ -134,6 +135,22 @@ jobs:
             gh release edit latest --title "Shadows of Novara v${APP_VER} (Latest APK)" --notes "تحميل مباشر لملف APK (الإصدار v${APP_VER} — ${GITHUB_SHA::7})." --latest
           else
             gh release create latest "${APK_PATH}" --title "Shadows of Novara v${APP_VER} (Latest APK)" --notes "تحميل مباشر لملف APK (الإصدار v${APP_VER} — ${GITHUB_SHA::7})." --latest
+          fi
+
+      - name: Publish v0.17.0 Dubai-Inspired City Preview APK (v017-dubai-preview)
+        if: github.ref == 'refs/heads/feat/novara-dubai-inspired-city-v017' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APP_VER="$(grep -E '^config/version=' project.godot | cut -d'"' -f2 || echo '0.17.0')"
+          APK_PATH="build/android/${EXPORT_NAME}-debug.apk"
+          git tag -f v017-dubai-preview
+          git push origin refs/tags/v017-dubai-preview --force
+          if gh release view v017-dubai-preview >/dev/null 2>&1; then
+            gh release upload v017-dubai-preview "${APK_PATH}" --clobber
+            gh release edit v017-dubai-preview --title "Shadows of Novara v${APP_VER} (Dubai-Inspired City Preview)" --notes "نسخة معاينة v${APP_VER} لمدينة نوفارا المستوحاة من دبي (OpenCities ODbL 1.0) — فرع feat/novara-dubai-inspired-city-v017 (${GITHUB_SHA::7})." --prerelease
+          else
+            gh release create v017-dubai-preview "${APK_PATH}" --title "Shadows of Novara v${APP_VER} (Dubai-Inspired City Preview)" --notes "نسخة معاينة v${APP_VER} لمدينة نوفارا المستوحاة من دبي (OpenCities ODbL 1.0) — فرع feat/novara-dubai-inspired-city-v017 (${GITHUB_SHA::7})." --prerelease
           fi
 
       - name: Publish v0.17.0 Preview APK (v017-preview)

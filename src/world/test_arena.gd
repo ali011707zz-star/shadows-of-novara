@@ -34,8 +34,9 @@ func _ready() -> void:
 	_vehicle_spawn = vehicle.global_transform
 	_save_system.load_save()
 
-	# 1. Build iconic central Salim's Garage Hub & starter plaza
+	# 1. Build iconic central Salim's Garage Hub & Novara Spire monument overlooking Downtown lakefront
 	_builder.build_hub_only(city_root)
+	DubaiArchitecture.spawn_novara_spire(city_root, Vector3(298.0, 0.0, -341.0))
 	_apply_planar_environment_pbr()
 
 	# 2. Initialize Traffic Manager (35-vehicle CC BY 4.0 catalog + live AI & police pursuit)

@@ -177,6 +177,8 @@ static func build_intersections_and_furniture(
 			var ix0: float = float(it0[0])
 			var iz0: float = float(it0[1])
 			var off0: float = clampf(float(it0[2]), 10.0, 22.0) * 0.5 + 2.1
+			if Vector2(ix0 + off0, iz0 + off0 + 24.5).length() < 50.0:
+				return created
 			var lbl: Label3D = Label3D.new()
 			lbl.name = "DistrictStreetSign"
 			lbl.text = sign_txt

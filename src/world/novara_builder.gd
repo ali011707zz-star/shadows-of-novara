@@ -36,7 +36,7 @@ func build_hub_only(parent: Node3D) -> void:
 	_root = parent
 	_init_materials()
 	# Clean unmarked junction cap spanning the 4-chunk corner at (0,0) so crossing yellow lines stop cleanly.
-	_add_top_quad(Vector3(0.0, 0.052, 0.0), 16.4, 16.4, _mats["asphalt"] as Material, 8.0)
+	_add_top_quad(Vector3(0.0, 0.048, 0.0), 16.4, 16.4, _mats["asphalt"] as Material, 8.0)
 	# Raised garage forecourt apron strictly north of the [-8..+8]m boulevard right-of-way.
 	_add_box(Vector3(0.0, 0.055, -20.5), Vector3(26.0, 0.11, 20.0), _mats["plaza"] as Material, 4.0, false)
 	_add_box(Vector3(0.0, 0.075, -10.55), Vector3(26.4, 0.15, 0.36), _mats["curb"] as Material, 3.0, false)

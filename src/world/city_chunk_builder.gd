@@ -12,14 +12,14 @@ const ASPHALT_SHADER: Shader = preload("res://src/world/eye_friendly_asphalt.gds
 const PBR_DIR: String = "res://src/assets/cc0/polyhaven_pbr/"
 
 const STYLE_DEFS: Dictionary = {
-	"glass_tower":     [Color(0.32, 0.46, 0.60), Color(0.08, 0.20, 0.34), 0.24, 0.44, 0.85, "metal_plate"],
-	"modern_concrete": [Color(0.74, 0.76, 0.79), Color(0.12, 0.19, 0.26), 0.72, 0.10, 0.48, "concrete_floor_worn_001"],
-	"steel_office":    [Color(0.46, 0.52, 0.60), Color(0.10, 0.19, 0.28), 0.44, 0.38, 0.68, "metal_plate"],
-	"terracotta_shop": [Color(0.84, 0.56, 0.44), Color(0.14, 0.17, 0.22), 0.80, 0.04, 0.40, "red_brick_03"],
-	"plaster_warm":    [Color(0.89, 0.83, 0.73), Color(0.14, 0.18, 0.24), 0.82, 0.04, 0.38, "painted_plaster_wall"],
-	"sand_apt":        [Color(0.84, 0.77, 0.64), Color(0.13, 0.17, 0.22), 0.84, 0.03, 0.36, "beige_wall_001"],
-	"industrial_bay":  [Color(0.56, 0.58, 0.61), Color(0.12, 0.15, 0.18), 0.76, 0.24, 0.24, "concrete_floor_02"],
-	"concrete_dark":   [Color(0.44, 0.46, 0.50), Color(0.11, 0.15, 0.20), 0.78, 0.18, 0.30, "concrete_floor_worn_001"],
+	"glass_tower":     [Color(0.24, 0.39, 0.52), Color(0.06, 0.17, 0.29), 0.18, 0.56, 0.88, "metal_plate"],
+	"modern_concrete": [Color(0.80, 0.77, 0.71), Color(0.11, 0.18, 0.26), 0.74, 0.08, 0.52, "concrete_floor_worn_001"],
+	"steel_office":    [Color(0.46, 0.52, 0.58), Color(0.08, 0.18, 0.28), 0.34, 0.48, 0.72, "metal_plate"],
+	"terracotta_shop": [Color(0.84, 0.68, 0.54), Color(0.13, 0.16, 0.21), 0.82, 0.04, 0.40, "red_brick_03"],
+	"plaster_warm":    [Color(0.90, 0.84, 0.74), Color(0.13, 0.17, 0.23), 0.84, 0.03, 0.38, "painted_plaster_wall"],
+	"sand_apt":        [Color(0.86, 0.78, 0.65), Color(0.12, 0.16, 0.22), 0.85, 0.03, 0.38, "beige_wall_001"],
+	"industrial_bay":  [Color(0.56, 0.58, 0.60), Color(0.11, 0.14, 0.18), 0.76, 0.24, 0.22, "concrete_floor_02"],
+	"concrete_dark":   [Color(0.36, 0.39, 0.44), Color(0.10, 0.14, 0.20), 0.72, 0.24, 0.32, "concrete_floor_worn_001"],
 }
 
 static var _shared_asphalt_mat: ShaderMaterial = null
@@ -120,8 +120,9 @@ static func _ensure_shared() -> void:
 		_shared_balcony_mat = _make_triplanar_pbr("concrete_floor_02", Color(0.78, 0.76, 0.72), 0.82, 0.08, 0.35, 0.30)
 	if _shared_awning_mat == null:
 		_shared_awning_mat = StandardMaterial3D.new()
-		_shared_awning_mat.albedo_color = Color(0.62, 0.22, 0.19)
-		_shared_awning_mat.roughness = 0.78
+		_shared_awning_mat.albedo_color = Color(0.18, 0.20, 0.24)
+		_shared_awning_mat.roughness = 0.42
+		_shared_awning_mat.metallic = 0.56
 	if _shared_spire_mat == null:
 		_shared_spire_mat = _make_triplanar_pbr("metal_plate", Color(0.32, 0.36, 0.42), 0.38, 0.62, 0.35, 0.35)
 
@@ -203,6 +204,10 @@ func _build_buildings_visuals() -> int:
 	var balconies: Array[Transform3D] = []
 	var awnings: Array[Transform3D] = []
 	var spires: Array[Transform3D] = []
+	var podiums: Array[Transform3D] = []
+	var setbacks: Array[Transform3D] = []
+	var crowns: Array[Transform3D] = []
+	var fins: Array[Transform3D] = []
 
 	for b_idx: int in range(bldgs.size()):
 		var b: Array = bldgs[b_idx] as Array
@@ -224,6 +229,9 @@ func _build_buildings_visuals() -> int:
 		# Modular Cornice / Roof Parapet Ledge (gives every infill building real architectural framing!)
 		parapets.append(Transform3D(rot_b.scaled(Vector3(bw + 0.55, 0.58, bd + 0.55)), Vector3(cx, bh + 0.24, cz)))
 
+		# Stepped Gulf tower podiums, upper setbacks, glass fins, and skyline crowns
+		DubaiArchitecture.collect_tower_tiers(cx, cz, bw, bd, bh, rot_b, style, roof_type, _detail_scale, podiums, setbacks, crowns, fins, spires, parapets)
+
 		# Rooftop Mechanical Penthouse & HVAC Units on buildings >= 10m tall
 		if bh >= 10.0 and bw >= 7.0 and bd >= 7.0:
 			var ph_w: float = clampf(bw * 0.34, 2.4, 7.5)
@@ -236,7 +244,7 @@ func _build_buildings_visuals() -> int:
 			hvacs.append(Transform3D(rot_b.scaled(Vector3(1.6, 0.95, 1.3)), Vector3(cx + off2.x, bh + 0.95, cz + off2.z)))
 
 		# Projecting Residential Balconies on mid-rise residential / warm plaster / terracotta buildings
-		if _detail_scale >= 0.75 and bh >= 9.0 and bh <= 34.0 and (style == "plaster_warm" or style == "sand_apt" or style == "terracotta_shop"):
+		if _detail_scale >= 0.75 and bh >= 9.0 and bh <= 38.0 and (style == "plaster_warm" or style == "sand_apt" or style == "terracotta_shop"):
 			var floors: int = mini(int(bh / 3.8), 6)
 			var balc_w: float = clampf(bw * 0.46, 2.8, 7.2)
 			for fl: int in range(1, floors):
@@ -250,11 +258,8 @@ func _build_buildings_visuals() -> int:
 					balconies.append(Transform3D(rot_b.scaled(Vector3(balc_w, 0.92, 1.15)), Vector3(cx + b_off.x, by_y, cz + b_off.z)))
 
 		if has_awning == 1:
-			var a_xf: Transform3D = Transform3D(rot_b.scaled(Vector3(bw + 1.5, 0.36, bd + 1.5)), Vector3(cx, 3.40, cz))
+			var a_xf: Transform3D = Transform3D(rot_b.scaled(Vector3(bw + 1.5, 0.34, bd + 1.5)), Vector3(cx, 3.65, cz))
 			awnings.append(a_xf)
-		if roof_type == 2:
-			var s_xf: Transform3D = Transform3D(rot_b.scaled(Vector3(bw * 0.34, 7.2, bd * 0.34)), Vector3(cx, bh + 3.60, cz))
-			spires.append(s_xf)
 
 	var created: int = 0
 	for style_key: String in by_style.keys():
@@ -297,6 +302,14 @@ func _build_buildings_visuals() -> int:
 		root.add_child(mmi)
 		created += 1
 
+	if not podiums.is_empty():
+		created += _add_mm("TowerPodiums", _unit_box, podiums, _shared_parapet_mat, _vis_profile.building_detail_end)
+	if not setbacks.is_empty():
+		created += _add_mm("TowerSetbacks", _unit_box, setbacks, _shared_spire_mat, _vis_profile.building_detail_end)
+	if not crowns.is_empty():
+		created += _add_mm("TowerCrowns", _unit_box, crowns, _shared_hvac_mat, _vis_profile.building_detail_end)
+	if not fins.is_empty():
+		created += _add_mm("TowerFins", _unit_box, fins, _shared_spire_mat, _vis_profile.building_balcony_end)
 	if not parapets.is_empty():
 		created += _add_mm("RoofParapets", _unit_box, parapets, _shared_parapet_mat, _vis_profile.building_parapet_end)
 	if not hvacs.is_empty():
