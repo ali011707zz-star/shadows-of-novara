@@ -155,9 +155,9 @@ static func build_intersections_and_furniture(
 				created += 1
 				spawned += 1
 		elif kind == "tree":
-			var is_coastal: bool = pz > 520.0 or pz < -1020.0
-			var tpath: String = tree_choices[2] if is_coastal else tree_choices[idx % 2]
-			var tsc: float = clampf(v, 0.90, 1.35)
+			var use_palm: bool = pz > 520.0 or pz < -1020.0 or (idx % 2 == 0)
+			var tpath: String = tree_choices[2] if use_palm else tree_choices[idx % 2]
+			var tsc: float = clampf(v, 0.85, 1.12) if use_palm else clampf(v * 0.66, 0.56, 0.76)
 			if _spawn_prop(root, tpath, Vector3(px, 0.10, pz), float((idx * 53) % 360), tsc, vp.tree_end):
 				created += 1
 				spawned += 1

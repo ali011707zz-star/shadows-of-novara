@@ -109,6 +109,11 @@ func _make_box(bg: Color, border: Color, bw: int, rad: int) -> StyleBoxFlat:
 	sb.shadow_offset = Vector2(0.0, 2.0)
 	sb.anti_aliasing = true
 	sb.anti_aliasing_size = 1.5
+	if icon_kind == IconKind.ENTER_CAR:
+		sb.content_margin_left = 18.0
+		sb.content_margin_right = 56.0
+		sb.content_margin_top = 8.0
+		sb.content_margin_bottom = 8.0
 	return sb
 
 

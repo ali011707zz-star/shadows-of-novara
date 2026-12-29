@@ -99,16 +99,19 @@ static func _ensure_shared() -> void:
 			_shared_asphalt_mat.set_shader_parameter("normal_tex", a_nrm)
 		if a_rgh != null:
 			_shared_asphalt_mat.set_shader_parameter("rough_tex", a_rgh)
-		_shared_asphalt_mat.set_shader_parameter("base_tint", Color(0.31, 0.33, 0.36))
-		_shared_asphalt_mat.set_shader_parameter("detail_tile_m", 7.5)
-		_shared_asphalt_mat.set_shader_parameter("detail_strength", 0.42)
-		_shared_asphalt_mat.set_shader_parameter("normal_strength", 0.55)
-		_shared_asphalt_mat.set_shader_parameter("roughness_base", 0.86)
+		_shared_asphalt_mat.set_shader_parameter("base_tint", Color(0.19, 0.20, 0.23))
+		_shared_asphalt_mat.set_shader_parameter("detail_tile_m", 6.5)
+		_shared_asphalt_mat.set_shader_parameter("detail_strength", 0.56)
+		_shared_asphalt_mat.set_shader_parameter("normal_strength", 0.72)
+		_shared_asphalt_mat.set_shader_parameter("macro_strength", 0.12)
+		_shared_asphalt_mat.set_shader_parameter("fade_start_m", 35.0)
+		_shared_asphalt_mat.set_shader_parameter("fade_end_m", 145.0)
+		_shared_asphalt_mat.set_shader_parameter("roughness_base", 0.74)
 		_shared_asphalt_mat.set_shader_parameter("markings_enabled", 1.0)
 	if _shared_sidewalk_mat == null:
-		_shared_sidewalk_mat = _make_triplanar_pbr("hexagonal_concrete_paving", Color(0.76, 0.74, 0.70), 0.90, 0.0, 0.32, 0.42)
+		_shared_sidewalk_mat = _make_triplanar_pbr("hexagonal_concrete_paving", Color(0.82, 0.78, 0.72), 0.86, 0.0, 0.30, 0.52)
 	if _shared_curb_mat == null:
-		_shared_curb_mat = _make_triplanar_pbr("concrete_floor_02", Color(0.64, 0.62, 0.59), 0.88, 0.0, 0.45, 0.35)
+		_shared_curb_mat = _make_triplanar_pbr("concrete_floor_02", Color(0.68, 0.65, 0.60), 0.84, 0.0, 0.42, 0.42)
 	if _shared_parapet_mat == null:
 		_shared_parapet_mat = _make_triplanar_pbr("concrete_floor_worn_001", Color(0.68, 0.66, 0.62), 0.86, 0.04, 0.25, 0.35)
 	if _shared_hvac_mat == null:

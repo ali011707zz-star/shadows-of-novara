@@ -302,9 +302,9 @@ static func build_chunk_road_network(
 			continue
 		var ix: float = float(it[0])
 		var iz: float = float(it[1])
-		var irw: float = clampf(float(it[2]), 10.0, 22.0) + 3.4
+		var irw: float = clampf(float(it[2]), 10.0, 22.0) + 0.2
 		var hr: float = irw * 0.5
-		var ay: float = ROAD_SURFACE_Y - 0.004
+		var ay: float = ROAD_SURFACE_Y + 0.004
 		var col_ap: Color = Color(clampf(irw / 32.0, 0.0, 1.0), 0.0, 0.0, 1.0)
 		_add_colored_quad(
 			st_apron,

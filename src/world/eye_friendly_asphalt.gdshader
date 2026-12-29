@@ -84,13 +84,13 @@ void fragment() {
 		float edge_dist = half_w - abs_x;
 		float aa = max(fwidth(abs_x) * 1.4, 0.045);
 
-		// Subtle dark gutter strip along curb + realistic wheel-track polish in lanes
-		float gutter = 1.0 - smoothstep(0.0, 0.55, edge_dist);
-		col *= mix(1.0, 0.80, gutter);
+	// Subtle dark gutter strip along curb + realistic wheel-track polish in lanes
+		float gutter = 1.0 - smoothstep(0.0, 0.72, edge_dist);
+		col *= mix(1.0, 0.58, gutter);
 		float _lt = (abs_x - half_w * 0.48) / 1.15;
 		float lane_track = exp(-_lt * _lt);
-		col *= mix(1.0, 0.90, lane_track * 0.75);
-		rough -= lane_track * 0.12;
+		col *= mix(1.0, 0.82, lane_track * 0.88);
+		rough -= lane_track * 0.28;
 
 		// Dashed pattern along road length (3.2m painted, 5.8m gap)
 		float dash_phase = fract(z_m / 9.0);
@@ -99,8 +99,8 @@ void fragment() {
 		float cap_mask = is_ribbon ? cap_keep : (smoothstep(1.5, 4.2, z_m) * smoothstep(1.5, 4.2, rl - z_m));
 		float paint_wear = mix(0.86, 1.0, smooth_noise(v_world_pos.xz * 0.9));
 
-		vec3 white_paint = vec3(0.84, 0.84, 0.81) * paint_wear;
-		vec3 yellow_paint = vec3(0.88, 0.68, 0.20) * paint_wear;
+		vec3 white_paint = vec3(0.88, 0.87, 0.84) * paint_wear;
+		vec3 yellow_paint = vec3(0.92, 0.68, 0.16) * paint_wear;
 		float paint_mask = 0.0;
 		vec3 paint_col = white_paint;
 
@@ -137,13 +137,13 @@ void fragment() {
 		float mark_dist_fade = 1.0 - smoothstep(380.0, 540.0, cam_dist);
 		paint_mask *= mark_dist_fade;
 		col = mix(col, paint_col, paint_mask);
-		rough = mix(rough, 0.78, paint_mask);
+		rough = mix(rough, 0.72, paint_mask);
 	}
 
 	ALBEDO = col;
-	ROUGHNESS = clamp(rough, 0.55, 0.96);
+	ROUGHNESS = clamp(rough, 0.50, 0.92);
 	METALLIC = 0.0;
-	SPECULAR = 0.28;
+	SPECULAR = 0.32;
 	NORMAL_MAP = texture(normal_tex, w_uv).rgb;
 	NORMAL_MAP_DEPTH = normal_strength * near_factor;
 }

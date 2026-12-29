@@ -54,41 +54,53 @@ func _process(delta: float) -> void:
 		EventBus.time_of_day_changed.emit(_hour, _is_night)
 
 func _apply_lighting(force_emit: bool) -> void:
-	var night_now: bool = _hour >= 19.0 or _hour < 5.75
+	# Sun elevation curve: daylight 05:12 -> 19:00 so 18:05 is a bright golden sunset above the horizon.
+	var sun_phase: float = ((_hour - 5.2) / 13.8) * PI
+	var sun_elev: float = sin(sun_phase)
+	var day_factor: float = clampf((sun_elev + 0.22) / 0.36, 0.0, 1.0)
+	var sunset_factor: float = clampf(1.0 - absf(sun_elev - 0.20) / 0.36, 0.0, 1.0)
+	var night_now: bool = _hour >= 19.6 or _hour < 5.2
 	var night_changed: bool = night_now != _is_night
 	_is_night = night_now
 
-	# Sun elevation curve: peaks at 12:30 (62 deg), sets at 18:45, moon rises at night.
-	var sun_phase: float = ((_hour - 6.0) / 12.0) * PI
-	var sun_elev: float = sin(sun_phase) # >0 during day, <0 at night
-	var day_factor: float = clampf((sun_elev + 0.14) / 0.55, 0.0, 1.0)
-	var sunset_factor: float = clampf(1.0 - absf(sun_elev - 0.12) / 0.28, 0.0, 1.0)
-
 	if _sun != null:
-		var pitch_deg: float = lerpf(-16.0, -64.0, clampf(absf(sun_elev), 0.0, 1.0))
-		var yaw_deg: float = -35.0 + (_hour / 24.0) * 360.0
+		var pitch_deg: float = lerpf(-20.0, -58.0, clampf(absf(sun_elev), 0.0, 1.0))
+		var yaw_deg: float = -42.0 + (_hour / 24.0) * 360.0
 		_sun.rotation_degrees = Vector3(pitch_deg, yaw_deg, 0.0)
-		var noon_col: Color = Color(1.0, 0.96, 0.89)
-		var sunset_col: Color = Color(1.0, 0.62, 0.34)
-		var moon_col: Color = Color(0.56, 0.68, 0.92)
-		var day_col: Color = noon_col.lerp(sunset_col, sunset_factor * 0.82)
+		var noon_col: Color = Color(1.0, 0.95, 0.86)
+		var sunset_col: Color = Color(1.0, 0.58, 0.28)
+		var moon_col: Color = Color(0.56, 0.70, 0.98)
+		var day_col: Color = noon_col.lerp(sunset_col, sunset_factor * 0.88)
 		_sun.light_color = moon_col.lerp(day_col, day_factor)
-		_sun.light_energy = lerpf(0.28, 1.32, day_factor)
+		_sun.light_energy = lerpf(0.42, 1.95, day_factor) * lerpf(1.0, 0.90, sunset_factor * 0.45)
 
 	if _world_env != null and _world_env.environment != null:
 		var env: Environment = _world_env.environment
-		env.background_energy_multiplier = lerpf(0.20, 1.08, day_factor)
-		env.ambient_light_energy = lerpf(0.32, 1.05, day_factor)
-		var fog_day: Color = Color(0.76, 0.81, 0.86)
-		var fog_sunset: Color = Color(0.88, 0.58, 0.42)
-		var fog_night: Color = Color(0.06, 0.09, 0.17)
-		env.fog_light_color = fog_night.lerp(fog_day.lerp(fog_sunset, sunset_factor * 0.78), day_factor)
-		env.fog_density = lerpf(0.00095, 0.00042 + sunset_factor * 0.00024, day_factor)
+		# Strong sun-vs-ambient separation gives real grounded shadows without crushing night to black.
+		env.background_energy_multiplier = lerpf(0.48, 1.08, day_factor)
+		env.ambient_light_energy = lerpf(0.42, 0.56, day_factor)
+		var fog_day: Color = Color(0.76, 0.84, 0.94)
+		var fog_sunset: Color = Color(0.96, 0.58, 0.36)
+		var fog_night: Color = Color(0.08, 0.12, 0.24)
+		env.fog_light_color = fog_night.lerp(fog_day.lerp(fog_sunset, sunset_factor * 0.84), day_factor)
+		env.fog_density = lerpf(0.00072, 0.00036 + sunset_factor * 0.00028, day_factor)
+		if env.sky != null and env.sky.sky_material is ProceduralSkyMaterial:
+			var sky_mat: ProceduralSkyMaterial = env.sky.sky_material as ProceduralSkyMaterial
+			var top_day: Color = Color(0.14, 0.37, 0.72)
+			var top_sunset: Color = Color(0.28, 0.26, 0.52)
+			var top_night: Color = Color(0.05, 0.08, 0.18)
+			var hor_day: Color = Color(0.72, 0.84, 0.96)
+			var hor_sunset: Color = Color(1.0, 0.60, 0.32)
+			var hor_night: Color = Color(0.12, 0.17, 0.30)
+			sky_mat.sky_top_color = top_night.lerp(top_day.lerp(top_sunset, sunset_factor * 0.82), day_factor)
+			sky_mat.sky_horizon_color = hor_night.lerp(hor_day.lerp(hor_sunset, sunset_factor * 0.94), day_factor)
+			sky_mat.ground_horizon_color = sky_mat.sky_horizon_color.darkened(0.16)
+			sky_mat.ground_bottom_color = Color(0.08, 0.09, 0.14).lerp(Color(0.26, 0.23, 0.19), day_factor)
 
 	if _window_lit_mat != null:
-		_window_lit_mat.emission_energy_multiplier = lerpf(2.8, 0.55, day_factor)
+		_window_lit_mat.emission_energy_multiplier = lerpf(2.1, 0.28, day_factor)
 	if _streamer != null and _streamer.has_method("set_night_emission"):
-		_streamer.call("set_night_emission", lerpf(1.45, 0.08, day_factor))
+		_streamer.call("set_night_emission", lerpf(1.65, 0.06, day_factor))
 	if _streamer != null and _streamer.has_method("set_night_factor"):
 		_streamer.call("set_night_factor", 1.0 - day_factor)
 

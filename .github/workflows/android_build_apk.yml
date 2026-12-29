@@ -136,6 +136,22 @@ jobs:
             gh release create latest "${APK_PATH}" --title "Shadows of Novara v${APP_VER} (Latest APK)" --notes "تحميل مباشر لملف APK (الإصدار v${APP_VER} — ${GITHUB_SHA::7})." --latest
           fi
 
+      - name: Publish v0.17.0 Preview APK (v017-preview)
+        if: github.ref == 'refs/heads/feat/novara-vertical-slice-v017' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APP_VER="$(grep -E '^config/version=' project.godot | cut -d'"' -f2 || echo '0.17.0')"
+          APK_PATH="build/android/${EXPORT_NAME}-debug.apk"
+          git tag -f v017-preview
+          git push origin refs/tags/v017-preview --force
+          if gh release view v017-preview >/dev/null 2>&1; then
+            gh release upload v017-preview "${APK_PATH}" --clobber
+            gh release edit v017-preview --title "Shadows of Novara v${APP_VER} (Visual Overhaul & Cleanup Preview)" --notes "نسخة معاينة v${APP_VER} لفرع feat/novara-vertical-slice-v017 (${GITHUB_SHA::7})." --prerelease
+          else
+            gh release create v017-preview "${APK_PATH}" --title "Shadows of Novara v${APP_VER} (Visual Overhaul & Cleanup Preview)" --notes "نسخة معاينة v${APP_VER} لفرع feat/novara-vertical-slice-v017 (${GITHUB_SHA::7})." --prerelease
+          fi
+
       - name: Publish v0.16.0 Preview APK (v016-preview)
         if: github.ref == 'refs/heads/feat/novara-living-city-vehicles-v016' && github.event_name != 'pull_request'
         env:

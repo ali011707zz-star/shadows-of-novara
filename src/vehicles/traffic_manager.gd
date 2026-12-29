@@ -502,6 +502,12 @@ func _check_police_escalation(stars: int) -> void:
 		EventBus.notification_toast.emit("تحذير 5★: قوات النخبة الثقيلة 8×8 في الموقع!", Color(1.0, 0.22, 0.22))
 
 func _spawn_pursuit_unit(nm: String, arch: String, pos: Vector3, cruise_kmh: float, yaw_deg: float = 0.0) -> void:
+	var active_escalation: int = 0
+	for existing: TrafficAgent in _agents:
+		if existing != null and is_instance_valid(existing.vehicle) and String(existing.vehicle.name).begins_with("Escalation"):
+			active_escalation += 1
+	if active_escalation >= 6:
+		return
 	var clamped: Vector3 = Vector3(clampf(pos.x, -1920.0, 1920.0), maxf(pos.y, 0.12), clampf(pos.z, -1920.0, 1920.0))
 	var v: RaycastVehicle = _create_vehicle(nm + "_" + str(Time.get_ticks_msec() % 9999), arch, Color.WHITE, clamped, yaw_deg, true)
 	v.set_pursuit_mode(true)
@@ -517,12 +523,19 @@ func _spawn_pursuit_unit(nm: String, arch: String, pos: Vector3, cruise_kmh: flo
 func deliver_vehicle(archetype: String, near_pos: Vector3, heading_yaw: float) -> RaycastVehicle:
 	if not VehicleCatalog.MODEL_PATHS.has(archetype):
 		return null
-	# Keep at most 4 smartphone-delivered vehicles alive so RAM stays crisp on mobile!
-	while _delivered_vehicles.size() >= 4:
-		var old_v: RaycastVehicle = _delivered_vehicles.pop_front()
-		if is_instance_valid(old_v) and GameManager.active_vehicle != old_v:
-			_all_vehicles.erase(old_v)
-			old_v.queue_free()
+	# Keep at most 4 smartphone-delivered vehicles alive without leaking the currently driven one.
+	var scan_idx: int = 0
+	while _delivered_vehicles.size() >= 4 and scan_idx < _delivered_vehicles.size():
+		var cand: RaycastVehicle = _delivered_vehicles[scan_idx]
+		if not is_instance_valid(cand):
+			_delivered_vehicles.remove_at(scan_idx)
+			continue
+		if GameManager.active_vehicle == cand:
+			scan_idx += 1
+			continue
+		_delivered_vehicles.remove_at(scan_idx)
+		_all_vehicles.erase(cand)
+		cand.queue_free()
 	var vc: String = VehicleCatalog.get_vehicle_class(archetype)
 	var fwd: Vector3 = Vector3(-sin(heading_yaw), 0.0, -cos(heading_yaw))
 	var spawn_pos: Vector3 = near_pos + fwd * (10.5 if vc == "aircraft" else 7.5)

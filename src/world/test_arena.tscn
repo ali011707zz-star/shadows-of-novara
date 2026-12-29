@@ -1,4 +1,4 @@
-[gd_scene load_steps=16 format=3]
+[gd_scene load_steps=15 format=3]
 
 [ext_resource type="Script" path="res://src/world/test_arena.gd" id="1_arena"]
 [ext_resource type="PackedScene" path="res://src/player/player.tscn" id="2_player"]
@@ -6,10 +6,17 @@
 [ext_resource type="PackedScene" path="res://src/ui/hud_root.tscn" id="4_hud"]
 [ext_resource type="FontFile" path="res://src/assets/fonts/IBMPlexSansArabic-SemiBold.ttf" id="5_font"]
 [ext_resource type="Script" path="res://src/core/city_audio.gd" id="6_audio"]
-[ext_resource type="Texture2D" path="res://src/assets/cc0/polyhaven_hdri/sky_1k.hdr" id="7_hdri"]
 
-[sub_resource type="PanoramaSkyMaterial" id="Sky_mat"]
-panorama = ExtResource("7_hdri")
+[sub_resource type="ProceduralSkyMaterial" id="Sky_mat"]
+sky_top_color = Color(0.16, 0.36, 0.68, 1)
+sky_horizon_color = Color(0.84, 0.72, 0.58, 1)
+sky_curve = 0.14
+sky_energy_multiplier = 1.05
+ground_bottom_color = Color(0.24, 0.22, 0.19, 1)
+ground_horizon_color = Color(0.76, 0.66, 0.54, 1)
+ground_curve = 0.08
+sun_angle_max = 28.0
+sun_curve = 0.10
 
 [sub_resource type="Sky" id="Sky_main"]
 sky_material = SubResource("Sky_mat")
@@ -18,26 +25,28 @@ sky_material = SubResource("Sky_mat")
 background_mode = 2
 sky = SubResource("Sky_main")
 ambient_light_source = 3
-ambient_light_sky_contribution = 0.82
+ambient_light_sky_contribution = 0.58
+ambient_light_energy = 0.52
+reflected_light_source = 2
 tonemap_mode = 3
-tonemap_exposure = 1.02
-tonemap_white = 6.0
+tonemap_exposure = 1.08
+tonemap_white = 6.5
 glow_enabled = true
-glow_intensity = 0.34
-glow_strength = 0.85
-glow_bloom = 0.08
+glow_intensity = 0.30
+glow_strength = 0.80
+glow_bloom = 0.06
 glow_blend_mode = 1
-glow_hdr_threshold = 1.18
-glow_hdr_scale = 1.8
+glow_hdr_threshold = 1.08
+glow_hdr_scale = 1.65
 fog_enabled = true
-fog_light_color = Color(0.76, 0.81, 0.86, 1)
-fog_density = 0.00042
-fog_aerial_perspective = 0.42
-fog_sky_affect = 0.45
+fog_light_color = Color(0.82, 0.74, 0.64, 1)
+fog_density = 0.00038
+fog_aerial_perspective = 0.48
+fog_sky_affect = 0.32
 adjustment_enabled = true
-adjustment_brightness = 1.02
-adjustment_contrast = 1.06
-adjustment_saturation = 1.05
+adjustment_brightness = 1.03
+adjustment_contrast = 1.12
+adjustment_saturation = 1.14
 
 [sub_resource type="BoxShape3D" id="Shape_ground"]
 size = Vector3(4096, 1, 4096)
@@ -65,15 +74,24 @@ environment = SubResource("Env_main")
 
 [node name="SunLight" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.766044, -0.454519, 0.454519, 0, 0.707107, 0.707107, -0.642788, -0.541675, 0.541675, 0, 48, 0)
-light_color = Color(1, 0.94, 0.85, 1)
-light_energy = 1.25
+light_color = Color(1, 0.89, 0.72, 1)
+light_energy = 2.05
 shadow_enabled = true
 shadow_bias = 0.06
 shadow_normal_bias = 1.4
-shadow_blur = 1.5
+shadow_blur = 1.3
 directional_shadow_mode = 1
-directional_shadow_max_distance = 85.0
-directional_shadow_fade_start = 0.78
+directional_shadow_max_distance = 100.0
+directional_shadow_fade_start = 0.80
+
+[node name="HubReflectionProbe" type="ReflectionProbe" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 12, -4)
+update_mode = 0
+intensity = 0.92
+max_distance = 180.0
+size = Vector3(130, 44, 130)
+box_projection = true
+enable_shadows = false
 
 [node name="Ground" type="StaticBody3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
@@ -132,7 +150,7 @@ shape = SubResource("Shape_wall_side")
 mesh = SubResource("Mesh_wall_side")
 
 [node name="GarageSign" type="Label3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5.45, -16.45)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5.65, -18.78)
 text = "مرآب سليم — نوفارا"
 font = ExtResource("5_font")
 font_size = 76

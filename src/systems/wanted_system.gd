@@ -106,7 +106,8 @@ func _physics_process(delta: float) -> void:
 			EventBus.cash_changed.emit(new_cash, 150)
 		EventBus.notification_toast.emit("تم الهروب من الشرطة! (+$150)", Color(0.32, 0.92, 0.56))
 	else:
-		EventBus.wanted_level_changed.emit(_stars, clampf(_cooldown_timer / max_cd, 0.0, 1.0))
+		if int(round(_cooldown_timer * 5.0)) != int(round((_cooldown_timer + delta) * 5.0)):
+			EventBus.wanted_level_changed.emit(_stars, clampf(_cooldown_timer / max_cd, 0.0, 1.0))
 
 func _trigger_busted() -> void:
 	_stars = 0
@@ -124,8 +125,10 @@ func _on_wanted_clear_requested() -> void:
 	if _stars <= 0:
 		EventBus.notification_toast.emit("لا توجد مطاردة شرطة حالياً!", Color(0.55, 0.85, 1.0))
 		return
-	if _save_system != null and _save_system.cash >= 200:
-		var nc: int = _save_system.add_cash(-200)
-		EventBus.cash_changed.emit(nc, -200)
+	if _save_system == null or _save_system.cash < 200:
+		EventBus.notification_toast.emit("تحتاج $200 لإلغاء المطاردة!", Color(1.0, 0.42, 0.34))
+		return
+	var nc: int = _save_system.add_cash(-200)
+	EventBus.cash_changed.emit(nc, -200)
 	clear_wanted()
 	EventBus.notification_toast.emit("تم إلغاء مطاردة الشرطة (-$200)!", Color(0.32, 0.92, 0.56))

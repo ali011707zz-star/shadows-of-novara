@@ -553,8 +553,10 @@ func _tick_impact_and_health(delta: float) -> void:
 	if _regen_delay > 0.0:
 		_regen_delay = maxf(_regen_delay - delta, 0.0)
 	elif _health < _max_health:
+		var prev_hp_i: int = int(round(_health))
 		_health = minf(_health + 4.5 * delta, _max_health)
-		EventBus.player_health_changed.emit(_health, _max_health)
+		if int(round(_health)) != prev_hp_i or _health >= _max_health:
+			EventBus.player_health_changed.emit(_health, _max_health)
 	if not _veh_impact_cooldowns.is_empty():
 		var expired: Array = []
 		for k: Variant in _veh_impact_cooldowns.keys():

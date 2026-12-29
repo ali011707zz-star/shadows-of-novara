@@ -23,7 +23,7 @@ func _ready() -> void:
 
 
 func _on_interaction_available(_target: Node, label: String) -> void:
-	interact_button.text = label + "      "
+	interact_button.text = label
 	if not interact_button.visible:
 		interact_button.visible = true
 		interact_button.modulate.a = 0.0

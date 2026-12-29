@@ -8,7 +8,7 @@ var cash: int = 250
 var mission_index: int = 0
 var missions_completed: int = 0
 var police_escapes: int = 0
-var time_hour: float = 15.5
+var time_hour: float = 16.5
 
 func load_save() -> bool:
 	if not FileAccess.file_exists(SAVE_PATH):
@@ -26,12 +26,12 @@ func load_save() -> bool:
 	mission_index = maxi(int(d.get("mission_index", 0)), 0)
 	missions_completed = maxi(int(d.get("missions_completed", 0)), 0)
 	police_escapes = maxi(int(d.get("police_escapes", 0)), 0)
-	time_hour = fposmod(float(d.get("time_hour", 15.5)), 24.0)
+	time_hour = fposmod(float(d.get("time_hour", 16.5)), 24.0)
 	return true
 
 func save_now() -> bool:
 	var payload: Dictionary = {
-		"version": "0.10.0",
+		"version": "0.17.0",
 		"cash": cash,
 		"mission_index": mission_index,
 		"missions_completed": missions_completed,
