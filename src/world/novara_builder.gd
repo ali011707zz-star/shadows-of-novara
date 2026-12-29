@@ -35,8 +35,10 @@ func build(parent: Node3D) -> void:
 func build_hub_only(parent: Node3D) -> void:
 	_root = parent
 	_init_materials()
-	# Clean unmarked junction cap spanning the 4-chunk corner at (0,0) so crossing yellow lines stop cleanly.
-	_add_top_quad(Vector3(0.0, 0.048, 0.0), 16.4, 16.4, _mats["asphalt"] as Material, 8.0)
+	# Clean unmarked zero-gutter junction cap spanning the 4-chunk corner at (0,0) at exact APRON_SURFACE_Y=0.050.
+	_add_top_quad(Vector3(0.0, 0.050, 0.0), 17.6, 17.6, _mats["asphalt"] as Material, 8.0)
+	# Smooth short garage driveway linking E-W boulevard (z=-8) into Salim's Garage forecourt apron (z=-10.5)
+	_add_top_quad(Vector3(0.0, 0.048, -9.2), 14.0, 3.2, _mats["asphalt"] as Material, 8.0)
 	# Raised garage forecourt apron strictly north of the [-8..+8]m boulevard right-of-way.
 	_add_box(Vector3(0.0, 0.055, -20.5), Vector3(26.0, 0.11, 20.0), _mats["plaza"] as Material, 4.0, false)
 	_add_box(Vector3(0.0, 0.075, -10.55), Vector3(26.4, 0.15, 0.36), _mats["curb"] as Material, 3.0, false)
@@ -78,21 +80,22 @@ func add_skyscraper(center: Vector3, size: Vector3, wall_key: String, has_spire:
 		_add_box(Vector3(center.x - size.x * 0.5 - 0.05, wy, center.z), Vector3(0.12, 2.1, size.z * 0.84), w_mat, 3.5)
 
 func _init_materials() -> void:
-	# Eye-friendly anti-moire smooth charcoal-slate asphalt ShaderMaterial (ZERO visual grain shimmer!).
+	# Eye-friendly plain asphalt ShaderMaterial (zero gutter border -> seamless match with RoadRibbonBuilder aprons!).
 	var asphalt_sh: ShaderMaterial = ShaderMaterial.new()
 	asphalt_sh.shader = ASPHALT_SHADER
 	asphalt_sh.set_shader_parameter("albedo_tex", load(PBR_DIR + "asphalt_02/asphalt_02_color_1k.jpg") as Texture2D)
 	asphalt_sh.set_shader_parameter("normal_tex", load(PBR_DIR + "asphalt_02/asphalt_02_normal_gl_1k.jpg") as Texture2D)
 	asphalt_sh.set_shader_parameter("rough_tex", load(PBR_DIR + "asphalt_02/asphalt_02_roughness_1k.jpg") as Texture2D)
-	asphalt_sh.set_shader_parameter("base_tint", Color(0.19, 0.20, 0.23))
+	asphalt_sh.set_shader_parameter("base_tint", Color(0.21, 0.22, 0.25))
 	asphalt_sh.set_shader_parameter("detail_tile_m", 6.5)
-	asphalt_sh.set_shader_parameter("detail_strength", 0.56)
-	asphalt_sh.set_shader_parameter("normal_strength", 0.72)
-	asphalt_sh.set_shader_parameter("macro_strength", 0.12)
-	asphalt_sh.set_shader_parameter("fade_start_m", 35.0)
-	asphalt_sh.set_shader_parameter("fade_end_m", 145.0)
-	asphalt_sh.set_shader_parameter("roughness_base", 0.74)
+	asphalt_sh.set_shader_parameter("detail_strength", 0.45)
+	asphalt_sh.set_shader_parameter("normal_strength", 0.55)
+	asphalt_sh.set_shader_parameter("macro_strength", 0.08)
+	asphalt_sh.set_shader_parameter("fade_start_m", 28.0)
+	asphalt_sh.set_shader_parameter("fade_end_m", 110.0)
+	asphalt_sh.set_shader_parameter("roughness_base", 0.80)
 	asphalt_sh.set_shader_parameter("markings_enabled", 0.0)
+	asphalt_sh.set_shader_parameter("gutter_strength", 0.0)
 	_mats["asphalt"] = asphalt_sh
 
 	# Subtle textured warm stone ground base (replaces flat untextured matte desert slab).
@@ -518,6 +521,11 @@ func _apply_cull_and_shadows(node: Node, cull_dist: float) -> void:
 			var mi: MeshInstance3D = cur as MeshInstance3D
 			mi.visibility_range_end = cull_dist
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if mi.mesh != null:
+				for si: int in range(mi.mesh.get_surface_count()):
+					var mat: Material = mi.mesh.surface_get_material(si)
+					if mat is StandardMaterial3D and mat.resource_name.to_lower().contains("lamp_glow"):
+						mi.set_surface_override_material(si, StreetLightPool.get_bulb_material())
 		for ch: Node in cur.get_children():
 			stack.append(ch)
 
@@ -529,13 +537,21 @@ func _place_hero_street_details() -> void:
 	_spawn_glb(PROPS_DIR + "traffic_light.glb", Vector3(8.8, 0.12, -8.8), 1.0, 180.0, 165.0)
 	_spawn_glb(PROPS_DIR + "traffic_light.glb", Vector3(8.8, 0.12, 8.8), 1.0, -90.0, 165.0)
 	_spawn_glb(PROPS_DIR + "traffic_light.glb", Vector3(-8.8, 0.12, -8.8), 1.0, 90.0, 165.0)
-	# Street lamps lining North/South & East/West hero boulevards
+	# Street lamps lining North/South & East/West hero boulevards + register with StreetLightPool
+	var hero_lamps: Array[Vector3] = []
 	for lz: float in [-44.0, -24.0, 24.0, 44.0]:
 		_spawn_glb(PROPS_DIR + "lamp_street.glb", Vector3(-9.0, 0.12, lz), 1.0, 90.0, 160.0)
 		_spawn_glb(PROPS_DIR + "lamp_street.glb", Vector3(9.0, 0.12, lz), 1.0, -90.0, 160.0)
+		hero_lamps.append(Vector3(-9.0, 0.12, lz))
+		hero_lamps.append(Vector3(9.0, 0.12, lz))
 	for lx: float in [-44.0, -24.0, 24.0, 44.0]:
 		_spawn_glb(PROPS_DIR + "lamp_street.glb", Vector3(lx, 0.12, -9.0), 1.0, 0.0, 160.0)
 		_spawn_glb(PROPS_DIR + "lamp_street.glb", Vector3(lx, 0.12, 9.0), 1.0, 180.0, 160.0)
+		hero_lamps.append(Vector3(lx, 0.12, -9.0))
+		hero_lamps.append(Vector3(lx, 0.12, 9.0))
+	var lp: StreetLightPool = StreetLightPool.get_instance()
+	if lp != null:
+		lp.register_group("hero_hub", hero_lamps)
 	# Bus shelter, park benches, planters, hydrants, bollards & trash bins
 	_spawn_glb(PROPS_DIR + "bus_shelter.glb", Vector3(10.0, 0.12, 20.0), 1.0, -90.0, 155.0)
 	_spawn_glb(PROPS_DIR + "bench_park.glb", Vector3(10.2, 0.12, 26.5), 1.0, -90.0, 130.0)

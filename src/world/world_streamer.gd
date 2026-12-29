@@ -15,8 +15,8 @@ const FADE_IN_SPEED: float = 2.4
 
 @export var chunk_size: float = 256.0
 @export var load_radius_chunks: int = 2
-@export var unload_margin_chunks: int = 1
-@export var visibility_range_end: float = 420.0
+@export var unload_margin_chunks: int = 0
+@export var visibility_range_end: float = 360.0
 
 var grid_dim: int = 8
 var half_world: float = 1024.0
@@ -471,6 +471,9 @@ func _unload_chunk_now(c: Vector2i) -> void:
 	_loaded_chunks.erase(c)
 	sidewalk_graph.unregister_chunk(c)
 	traffic_router.unregister_chunk(c)
+	var lp: StreetLightPool = StreetLightPool.get_instance()
+	if lp != null:
+		lp.unregister_group("chunk_%d_%d" % [c.x, c.y])
 	_total_unloads += 1
 	EventBus.chunk_unloaded.emit(c.x, c.y)
 	if cb != null and cb.root != null and is_instance_valid(cb.root):

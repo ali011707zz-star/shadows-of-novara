@@ -77,7 +77,30 @@ static func setup(
 	else:
 		_setup_vinish_vehicle(car_model, wheel_visuals_root, rays, wheel_radius, archetype, paint_color, result)
 
+	_trim_vehicle_shadows(car_model)
 	return result
+
+static func _trim_vehicle_shadows(root: Node) -> void:
+	var best_mi: MeshInstance3D = null
+	var best_vol: float = -1.0
+	var meshes: Array[MeshInstance3D] = []
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D:
+			var mi: MeshInstance3D = cur as MeshInstance3D
+			meshes.append(mi)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if mi.mesh != null:
+				var sz: Vector3 = mi.mesh.get_aabb().size
+				var vol: float = sz.x * sz.y * sz.z
+				if vol > best_vol:
+					best_vol = vol
+					best_mi = mi
+		for ch: Node in cur.get_children():
+			stack.append(ch)
+	if best_mi != null:
+		best_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 static func instantiate_lowpoly_lod(archetype: String) -> Node3D:
 	var lp_path: String = VehicleCatalog.get_lowpoly_lod_path(archetype)

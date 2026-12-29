@@ -31,6 +31,10 @@ var _orig_transforms: Array[Transform3D] = []
 var _masked_chunks: Dictionary = {}           # Vector2i -> bool
 var _water_mat: ShaderMaterial = null
 var _water_quality: float = 1.0
+var _max_park_top_y: float = -1.0
+
+func get_max_park_top_y() -> float:
+	return _max_park_top_y
 
 func build() -> void:
 	if not FileAccess.file_exists(HLOD_PATH):
@@ -226,9 +230,11 @@ func _build_park_layer(parks: Array) -> void:
 	mm.instance_count = parks.size()
 	for i: int in range(parks.size()):
 		var p: Array = parks[i] as Array
-		var basis: Basis = Basis(Vector3.UP, -float(p[4])).scaled(Vector3(float(p[2]), 0.06, float(p[3])))
-		mm.set_instance_transform(i, Transform3D(basis, Vector3(float(p[0]), 0.02, float(p[1]))))
-	var grass_mat: StandardMaterial3D = _load_triplanar_pbr("leafy_grass", Color(0.56, 0.72, 0.44), 0.94, 0.14, 0.25)
+		var basis: Basis = Basis(Vector3.UP, -float(p[4])).scaled(Vector3(float(p[2]), 0.03, float(p[3])))
+		# Strictly below ROAD_SURFACE_Y (0.044m) so parks never z-fight or slice across roads!
+		mm.set_instance_transform(i, Transform3D(basis, Vector3(float(p[0]), 0.005, float(p[1]))))
+	_max_park_top_y = 0.020
+	var grass_mat: StandardMaterial3D = _load_flat_pbr("leafy_grass", Color(0.50, 0.66, 0.39), 0.94, 18.0, 0.16)
 	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
 	mmi.name = "NovaraParkLawns"
 	mmi.multimesh = mm
@@ -240,11 +246,11 @@ func _build_biome_zones(zones: Array) -> void:
 	if zones.is_empty():
 		return
 	var mat_map: Dictionary = {
-		"beach_sand":    _load_triplanar_pbr("beige_wall_001", Color(0.88, 0.80, 0.60), 0.92, 0.09, 0.22),
-		"desert_sand":   _load_triplanar_pbr("beige_wall_001", Color(0.84, 0.68, 0.46), 0.94, 0.07, 0.24),
-		"airport_apron": _load_triplanar_pbr("concrete_floor_worn_001", Color(0.36, 0.38, 0.42), 0.82, 0.14, 0.30),
-		"circuit_lawn":  _load_triplanar_pbr("leafy_grass", Color(0.46, 0.66, 0.38), 0.94, 0.12, 0.22),
-		"stunt_plaza":   _load_triplanar_pbr("concrete_floor_02", Color(0.54, 0.54, 0.56), 0.86, 0.16, 0.28),
+		"beach_sand":    _load_flat_pbr("beige_wall_001", Color(0.84, 0.76, 0.56), 0.94, 48.0, 0.14),
+		"desert_sand":   _load_flat_pbr("beige_wall_001", Color(0.80, 0.65, 0.44), 0.95, 56.0, 0.14),
+		"airport_apron": _load_flat_pbr("concrete_floor_worn_001", Color(0.36, 0.38, 0.42), 0.84, 34.0, 0.18),
+		"circuit_lawn":  _load_flat_pbr("leafy_grass", Color(0.42, 0.62, 0.36), 0.94, 36.0, 0.14),
+		"stunt_plaza":   _load_flat_pbr("concrete_floor_02", Color(0.50, 0.50, 0.52), 0.86, 30.0, 0.16),
 	}
 	for i: int in range(zones.size()):
 		var z: Array = zones[i] as Array
@@ -254,31 +260,27 @@ func _build_biome_zones(zones: Array) -> void:
 		var mi: MeshInstance3D = MeshInstance3D.new()
 		mi.name = "Biome_%s_%d" % [kind, i]
 		var box: BoxMesh = BoxMesh.new()
-		box.size = Vector3(float(z[2]), 0.04, float(z[3]))
+		box.size = Vector3(float(z[2]), 0.03, float(z[3]))
 		mi.mesh = box
 		mi.material_override = mat_map.get(kind, mat_map["stunt_plaza"]) as Material
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.position = Vector3(float(z[0]), -0.015, float(z[1]))
 		add_child(mi)
 
-func _load_triplanar_pbr(folder: String, tint: Color, rough: float, uv_scale: float, norm_scale: float) -> StandardMaterial3D:
+func _load_flat_pbr(folder: String, tint: Color, rough: float, uv_tile: float, norm_scale: float) -> StandardMaterial3D:
 	var m: StandardMaterial3D = StandardMaterial3D.new()
 	m.albedo_color = tint
 	m.roughness = rough
-	m.uv1_triplanar = true
-	m.uv1_world_triplanar = true
-	m.uv1_scale = Vector3(uv_scale, uv_scale, uv_scale)
+	m.uv1_triplanar = false
+	m.uv1_scale = Vector3(uv_tile, uv_tile, 1.0)
 	var alb_p: String = "%s%s/%s_color_1k.jpg" % [PBR_DIR, folder, folder]
 	var nrm_p: String = "%s%s/%s_normal_gl_1k.jpg" % [PBR_DIR, folder, folder]
-	var rgh_p: String = "%s%s/%s_roughness_1k.jpg" % [PBR_DIR, folder, folder]
 	if ResourceLoader.exists(alb_p):
 		m.albedo_texture = load(alb_p) as Texture2D
 	if ResourceLoader.exists(nrm_p):
 		m.normal_enabled = true
 		m.normal_texture = load(nrm_p) as Texture2D
 		m.normal_scale = norm_scale
-	if ResourceLoader.exists(rgh_p):
-		m.roughness_texture = load(rgh_p) as Texture2D
 	return m
 
 func set_visibility_distance(_dist_begin: float, dist_end: float) -> void:
@@ -293,8 +295,14 @@ func set_water_quality(level: float) -> void:
 		_water_mat.set_shader_parameter("quality_level", _water_quality)
 
 func set_night_factor(night: float) -> void:
+	var n: float = clampf(night, 0.0, 1.0)
 	if _water_mat != null:
-		_water_mat.set_shader_parameter("night_factor", clampf(night, 0.0, 1.0))
+		_water_mat.set_shader_parameter("night_factor", n)
+	if _hlod_mmi != null and _hlod_mmi.material_override is StandardMaterial3D:
+		var sm: StandardMaterial3D = _hlod_mmi.material_override as StandardMaterial3D
+		sm.emission_enabled = n > 0.08
+		sm.emission = Color(0.28, 0.34, 0.48)
+		sm.emission_energy_multiplier = lerpf(0.0, 0.32, n)
 
 func get_water_shader_material() -> ShaderMaterial:
 	return _water_mat

@@ -525,7 +525,7 @@ func _run_tests() -> void:
 	# ==========================================================================
 	# v0.15.0 READY-MADE SYSTEMS, ROAD STABILITY, PEDESTRIANS, RVO & FOOT IK
 	# ==========================================================================
-	_assert_true(String(mani.get("version", "")) == "0.17.0", "Manifest bumped to v0.17.0 (actual=%s)" % String(mani.get("version", "")))
+	_assert_true(String(mani.get("version", "")) == "0.17.1", "Manifest bumped to v0.17.1 (actual=%s)" % String(mani.get("version", "")))
 	_assert_true(int(mani.get("border_stitched_roads", 0)) >= 1000, "Border-stitched road pipeline split >= 1000 cross-chunk segments (actual=%d)" % int(mani.get("border_stitched_roads", 0)))
 
 	# 1) 4-Chunk-Spanning Arterial Road Continuity Test (North-South Expressway across chunks 8,5 -> 8,6 -> 8,7 -> 8,8)

@@ -73,29 +73,25 @@ CORE_GLB_POOL = {
         "res://src/assets/cc_by/mega_buildings/tower_crescent_dubai.glb",
         "res://src/assets/cc_by/mega_buildings/tower_marina_glass.glb",
         "res://src/assets/cc_by/mega_buildings/bldg_glass_dome.glb",
-        "res://src/assets/cc_by/mega_buildings/arch_opera_hall.glb",
     ],
     "commercial": [
-        "res://src/assets/cc_by/mega_buildings/bldg_office.glb",
         "res://src/assets/cc_by/mega_buildings/tower_marina_glass.glb",
+        "res://src/assets/cc_by/mega_buildings/tower_crescent_dubai.glb",
+        "res://src/assets/cc_by/mega_buildings/arch_glass_arcade.glb",
         "res://src/assets/cc_by/mega_buildings/bldg_boulevard_row.glb",
-        "res://src/assets/cc_by/mega_buildings/arch_town_hall.glb",
-        "res://src/assets/cc_by/mega_buildings/arch_shopfront_row.glb",
-        "res://src/assets/cc_by/mega_buildings/bldg_car_park.glb",
+        "res://src/assets/cc_by/mega_buildings/bldg_office.glb",
     ],
     "residential": [
-        "res://src/assets/cc_by/mega_buildings/bldg_courtyard_apt.glb",
-        "res://src/assets/cc_by/mega_buildings/bldg_suburb_row.glb",
+        "res://src/assets/cc_by/mega_buildings/bldg_medina_house.glb",
+        "res://src/assets/cc_by/mega_buildings/bldg_riad_house.glb",
         "res://src/assets/cc_by/mega_buildings/arch_garden_villa.glb",
-        "res://src/assets/cc_by/mega_buildings/bldg_house_driveway.glb",
-        "res://src/assets/cc_by/mega_buildings/bldg_pastel_coast.glb",
-        "res://src/assets/cc_by/mega_buildings/arch_roman_apts.glb",
+        "res://src/assets/cc_by/mega_buildings/bldg_souk_lane.glb",
     ],
     "parkland": [
         "res://src/assets/cc_by/mega_landmarks/park_bandstand.glb",
         "res://src/assets/cc_by/mega_landmarks/park_basketball.glb",
         "res://src/assets/cc_by/mega_landmarks/park_playground.glb",
-        "res://src/assets/cc_by/mega_buildings/arch_cafe_terrace.glb",
+        "res://src/assets/cc_by/mega_buildings/bldg_medina_gate.glb",
     ],
 }
 
@@ -218,6 +214,85 @@ def clip_segment_rect(x0, z0, x1, z1, min_x, max_x, min_z, max_z):
     return cx0, cz0, cx1, cz1
 
 
+def poly_area(pts):
+    n = len(pts)
+    if n < 3:
+        return 0.0
+    s = 0.0
+    for i in range(n):
+        x0, y0 = pts[i]
+        x1, y1 = pts[(i + 1) % n]
+        s += x0 * y1 - x1 * y0
+    return abs(s) * 0.5
+
+
+def _perp_dist(p, a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    l2 = dx * dx + dy * dy
+    if l2 < 1e-8:
+        return math.hypot(p[0] - a[0], p[1] - a[1])
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2))
+    return math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy))
+
+
+def simplify_closed_poly(pts, max_verts=12):
+    """Iterative angle/distance simplification keeping real concave corners up to max_verts."""
+    out = list(pts)
+    if len(out) >= 2 and math.hypot(out[0][0] - out[-1][0], out[0][1] - out[-1][1]) < 0.4:
+        out.pop()
+    eps = 0.45
+    while len(out) > max_verts and eps < 12.0:
+        nxt = []
+        n = len(out)
+        for i in range(n):
+            prev_p = out[(i - 1) % n]
+            cur_p = out[i]
+            next_p = out[(i + 1) % n]
+            if _perp_dist(cur_p, prev_p, next_p) >= eps:
+                nxt.append(cur_p)
+        if len(nxt) >= 4:
+            out = nxt
+        eps *= 1.45
+    if len(out) > max_verts:
+        step = len(out) / float(max_verts)
+        out = [out[int(i * step)] for i in range(max_verts)]
+    return out
+
+
+def dedup_segments(segments):
+    """Drops near-duplicate parallel overlapping road segments (keeps widest)."""
+    ordered = sorted(segments, key=lambda s: float(s[4]), reverse=True)
+    grid = collections.defaultdict(list)
+    kept = []
+    for seg in ordered:
+        x0, z0, x1, z1, rw, rt = seg
+        mx, mz = 0.5 * (x0 + x1), 0.5 * (z0 + z1)
+        dx, dz = x1 - x0, z1 - z0
+        ln = math.hypot(dx, dz)
+        if ln < 2.2:
+            continue
+        ux, uz = dx / ln, dz / ln
+        cell = (int(math.floor(mx / 16.0)), int(math.floor(mz / 16.0)))
+        dup = False
+        for ox in (-1, 0, 1):
+            for oz in (-1, 0, 1):
+                for kx0, kz0, kx1, kz1, kux, kuz, kln in grid.get((cell[0] + ox, cell[1] + oz), ()):
+                    if abs(ux * kux + uz * kuz) > 0.965:  # < ~15 deg parallel
+                        if point_to_seg_dist(mx, mz, kx0, kz0, kx1, kz1) < 2.8 and ln <= kln + 4.0:
+                            # Ensure significant along-segment overlap
+                            if point_to_seg_dist(x0, z0, kx0, kz0, kx1, kz1) < 3.4 and point_to_seg_dist(x1, z1, kx0, kz0, kx1, kz1) < 3.4:
+                                dup = True
+                                break
+                if dup:
+                    break
+            if dup:
+                break
+        if not dup:
+            kept.append(seg)
+            grid[cell].append((x0, z0, x1, z1, ux, uz, ln))
+    return kept
+
+
 def point_to_seg_dist(px, pz, x0, z0, x1, z1):
     vx, vz = x1 - x0, z1 - z0
     l2 = vx * vx + vz * vz
@@ -317,9 +392,10 @@ def main():
                 continue
             raw_segments.append((x0, z0, x1, z1, round(rw, 1), road_type_from_width(rw)))
 
-    # Add central Salim's Garage boulevard spine so spawn & 4-chunk N-S continuity always work cleanly.
+    # Add central Salim's Garage boulevard spine — breaks around Garage (0, -24.5) while keeping 4-chunk N-S continuity!
     for x0, z0, x1, z1, rw, rt in [
-        (0.0, -920.0, 0.0, 920.0, 16.0, "primary"),
+        (0.0, -920.0, 0.0, -44.0, 16.0, "primary"),
+        (0.0, 0.0, 0.0, 920.0, 16.0, "primary"),
         (-920.0, 0.0, 920.0, 0.0, 16.0, "primary"),
         (-1024.0, -512.0, 1024.0, -512.0, 15.0, "primary"),
         (-1024.0, 512.0, 1024.0, 512.0, 15.0, "primary"),
@@ -336,6 +412,16 @@ def main():
             mx0, mz0, mx1, mz1 = float(mr[0]), float(mr[1]), float(mr[2]), float(mr[3])
             if max(abs(mx0), abs(mz0), abs(mx1), abs(mz1)) >= 920.0:
                 raw_segments.append((mx0, mz0, mx1, mz1, float(mr[4]), str(mr[5])))
+
+    # Remove overlapping duplicate parallel OSM lines & drop any raw segment crossing Salim's Garage footprint
+    filtered_raw = []
+    for seg in raw_segments:
+        x0, z0, x1, z1, rw, rt = seg
+        # Clear exact Salim's Garage box & forecourt apron (-16..+16, -34..-6)
+        if point_to_seg_dist(0.0, -24.5, x0, z0, x1, z1) < 16.0:
+            continue
+        filtered_raw.append(seg)
+    raw_segments = dedup_segments(filtered_raw)
 
     # Build quick spatial bucket for road-clearance checks (64m cells)
     road_buckets = collections.defaultdict(list)
@@ -357,6 +443,7 @@ def main():
         return False
 
     # 3. Extract water polygons (Burj Lake + Dubai Water Canal) into HLOD water boxes
+    # Skip tiny stray puddles inside residential/downtown streets so water never hugs sidewalks weirdly!
     dubai_waters = []
     water_boxes_for_guard = []
     for w in scene.get("water", []):
@@ -369,12 +456,14 @@ def main():
         if not obb:
             continue
         cx, cz, bw, bd, ang = obb
-        if max(bw, bd) < 16.0 or min(bw, bd) < 6.0:
+        if max(bw, bd) < 28.0 or min(bw, bd) < 12.0:
+            continue
+        if hits_road(cx, cz, 2.0):
             continue
         bw = min(bw, 155.0)
         bd = min(bd, 155.0)
         dubai_waters.append([round(cx, 1), round(cz, 1), round(bw, 1), round(bd, 1), round(ang, 3)])
-        water_boxes_for_guard.append((cx, cz, bw * 0.44, bd * 0.44, ang))
+        water_boxes_for_guard.append((cx, cz, bw * 0.54 + 3.5, bd * 0.54 + 3.5, ang))
 
     def in_water(px, pz):
         for wx, wz, hw, hd, ang in water_boxes_for_guard:
@@ -426,15 +515,30 @@ def main():
         bw = max(6.0, min(bw, 76.0))
         bd = max(6.0, min(bd, 76.0))
         h_m = max(6.5, min(h_m, 235.0))
-        if math.hypot(cx - 0.0, cz + 24.5) < 34.0 or math.hypot(cx, cz) < 28.0:
+        if math.hypot(cx - 0.0, cz + 24.5) < 36.0 or math.hypot(cx, cz) < 30.0:
             skipped_hub += 1
             return
         # Clear hero Novara Spire plaza (built in DubaiArchitecture)
-        if math.hypot(cx - 298.0, cz + 341.0) < 42.0:
+        if math.hypot(cx - 298.0, cz + 341.0) < 44.0:
             return
-        if hits_road(cx, cz, min(bw, bd) * 0.25 + 4.5) or in_water(cx, cz):
+        # Use tighter road-clearance margin so blocks frame streets naturally instead of leaving dead voids!
+        if hits_road(cx, cz, max(2.2, min(bw, bd) * 0.14)) or in_water(cx, cz):
             skipped_road += 1
             return
+        # Preserve real concave/irregular polygon footprints when OBB inflates footprint by >12%!
+        rel_poly = None
+        if len(pts) >= 5:
+            obb_a = max(bw * bd, 1.0)
+            p_area = poly_area(pts)
+            if p_area > 20.0 and (p_area / obb_a) < 0.88:
+                simp = simplify_closed_poly(pts, 12)
+                if len(simp) >= 5:
+                    flat = []
+                    for px, pz in simp:
+                        lx = max(-42.0, min(42.0, px - cx))
+                        lz = max(-42.0, min(42.0, pz - cz))
+                        flat.extend([round(lx, 1), round(lz, 1)])
+                    rel_poly = flat
         dist_id, _ = classify_district(cx, cz)
         ccx = max(0, min(GRID_DIM - 1, int(math.floor((cx + HALF_WORLD) / CHUNK_SIZE))))
         ccz = max(0, min(GRID_DIM - 1, int(math.floor((cz + HALF_WORLD) / CHUNK_SIZE))))
@@ -445,7 +549,7 @@ def main():
         candidates_by_chunk[(ccx, ccz)].append((score, [
             round(cx, 1), round(cz, 1), round(bw, 1), round(bd, 1),
             round(h_m, 1), round(ang, 3), style, dist_id, has_awning, roof_type
-        ]))
+        ], rel_poly))
 
     seen_ids = set()
     for b in scene.get("buildings", []):
@@ -582,24 +686,28 @@ def main():
                         inters.append([round(ix, 1), round(iz, 1), round(maxw, 1)])
             inters = inters[:8]
 
-            # Buildings: denser real Dubai OBBs in Downtown/Commercial/Residential, leaner outer desert margins
-            b_cap = 40 if dist_id in ("downtown", "commercial") else (30 if dist_id in ("residential", "parkland", "suburbs") else 8)
-            b_list = [b for _, b in sorted(candidates_by_chunk.get((cx, cz), []), key=lambda t: t[0], reverse=True)[:b_cap]]
-            if dist_id in ("parkland", "downtown", "commercial", "residential", "suburbs") and len(b_list) < 20:
-                for lb in legacy_c.get("buildings", [])[:22]:
-                    if len(b_list) >= 22:
+            # Buildings: cohesive Dubai blocks (OBB + real concave building_polys map for non-rectangular footprints)
+            b_cap = 48 if dist_id in ("downtown", "commercial") else (38 if dist_id in ("residential", "parkland", "suburbs") else 8)
+            picked = sorted(candidates_by_chunk.get((cx, cz), []), key=lambda t: t[0], reverse=True)[:b_cap]
+            b_list = [t[1] for t in picked]
+            b_polys_raw = [t[2] for t in picked]
+            if dist_id in ("parkland", "downtown", "commercial", "residential", "suburbs") and len(b_list) < 22:
+                for lb in legacy_c.get("buildings", [])[:24]:
+                    if len(b_list) >= 24:
                         break
-                    if not hits_road(float(lb[0]), float(lb[1]), 4.0) and not in_water(float(lb[0]), float(lb[1])) and math.hypot(float(lb[0]), float(lb[1]) + 24.5) >= 34.0 and math.hypot(float(lb[0]) - 298.0, float(lb[1]) + 341.0) >= 44.0:
+                    if not hits_road(float(lb[0]), float(lb[1]), 3.5) and not in_water(float(lb[0]), float(lb[1])) and math.hypot(float(lb[0]), float(lb[1]) + 24.5) >= 36.0 and math.hypot(float(lb[0]) - 298.0, float(lb[1]) + 341.0) >= 44.0:
                         b_list.append(lb)
+                        b_polys_raw.append(None)
             elif not in_core and len(b_list) < 4:
                 for lb in legacy_c.get("buildings", [])[:8]:
                     b_list.append(lb)
-            # Landmarks 3D GLBs: preserve outer specialty landmarks + rich curated Dubai towers/civic buildings in core
+                    b_polys_raw.append(None)
+            # Landmarks 3D GLBs: preserve outer specialty landmarks + lean Gulf towers/medina buildings in core
             landmarks_3d = []
             placed_coords = set()
             if in_core:
                 pool = CORE_GLB_POOL.get(dist_id, CORE_GLB_POOL["commercial"])
-                max_lm = 10 if dist_id in ("downtown", "commercial") else 5
+                max_lm = 10 if dist_id in ("downtown", "commercial") else 6
                 placed = 0
                 for b in b_list:
                     if placed >= max_lm:
@@ -607,15 +715,22 @@ def main():
                     if math.hypot(b[0], b[1] + 24.5) < 46.0 or math.hypot(b[0] - 298.0, b[1] + 341.0) < 52.0:
                         continue
                     glb = pool[(cx * 7 + cz * 13 + placed) % len(pool)]
-                    sc = 0.88 if "tower_" in glb else 0.80
+                    sc = 0.88 if "tower_" in glb else 0.82
                     ch = min(b[4], 165.0) if "tower_" in glb else min(b[4], 38.0)
-                    cw = max(12.0, min(b[2] * 0.78, 36.0))
-                    cd = max(12.0, min(b[3] * 0.78, 36.0))
+                    cw = max(10.0, min(b[2] * 0.72, 34.0))
+                    cd = max(10.0, min(b[3] * 0.72, 34.0))
                     landmarks_3d.append([glb, b[0], 0.0, b[1], round(math.degrees(b[5]), 1), sc, 1, round(cw, 1), round(ch, 1), round(cd, 1)])
                     placed_coords.add((b[0], b[1]))
                     placed += 1
                 # Prevent procedural box from z-fighting or swallowing its replacement 3D GLB landmark
-                b_list = [b for b in b_list if (b[0], b[1]) not in placed_coords]
+                kept_b = []
+                kept_p = []
+                for bi, b in enumerate(b_list):
+                    if (b[0], b[1]) not in placed_coords:
+                        kept_b.append(b)
+                        kept_p.append(b_polys_raw[bi])
+                b_list = kept_b
+                b_polys_raw = kept_p
                 # Inject iconic hero civic landmarks cleanly
                 if cx == 8 and cz == 7:
                     landmarks_3d.append(["res://src/assets/cc_by/mega_landmarks/police_station.glb", 215.0, 0.0, -150.0, 0.0, 1.0, 1, 24.0, 14.0, 18.0])
@@ -625,28 +740,37 @@ def main():
                     landmarks_3d.append(["res://src/assets/cc_by/mega_landmarks/shop_mall.glb", 380.0, 0.0, -90.0, 0.0, 0.95, 1, 46.0, 18.0, 32.0])
             else:
                 landmarks_3d = list(legacy_c.get("landmarks_3d", []))
+            building_polys = {}
+            for bi, pflat in enumerate(b_polys_raw):
+                if pflat:
+                    building_polys[str(bi)] = pflat
             for b in b_list:
                 hlod_buildings.append([b[0], b[1], b[2], b[3], b[4], b[5], b[6], cx, cz])
             total_buildings += len(b_list)
             district_bldg_counts[dist_id] += len(b_list)
             total_landmarks_3d += len(landmarks_3d)
 
-            # Props: lamps along roads + real Dubai trees.bin entries + bus stops
-            props = list(trees_by_chunk.get((cx, cz), []))
-            for ri, r in enumerate(roads[:8]):
+            # Props: denser street lamps along real boulevards (feeds StreetLightPool!) + Dubai trees.bin entries
+            props = list(trees_by_chunk.get((cx, cz), []))[:8]
+            for ri, r in enumerate(roads[:12]):
                 x0, z0, x1, z1, rw, _ = r
                 dx, dz = x1 - x0, z1 - z0
                 ln = math.hypot(dx, dz)
                 if ln < 18.0:
                     continue
                 nx, nz = -dz / ln, dx / ln
-                mx, mz = 0.5 * (x0 + x1), 0.5 * (z0 + z1)
-                off = rw * 0.5 + 1.4
+                off = rw * 0.5 + 1.45
                 ang = round(math.atan2(dx, dz), 3)
-                props.append(["lamp", round(mx + nx * off, 1), round(mz + nz * off, 1), ang])
-                if ri % 3 == 0 and len(props) < 18:
+                steps = max(1, min(3, int(ln // 42.0)))
+                for si in range(steps):
+                    t = (si + 0.5) / float(steps)
+                    lx, lz = x0 + dx * t, z0 + dz * t
+                    side = 1.0 if ((ri + si) % 2 == 0) else -1.0
+                    props.append(["lamp", round(lx + nx * off * side, 1), round(lz + nz * off * side, 1), ang])
+                if ri % 4 == 0 and len(props) < 20:
+                    mx, mz = 0.5 * (x0 + x1), 0.5 * (z0 + z1)
                     props.append(["bus_stop", round(mx - nx * (off + 0.6), 1), round(mz - nz * (off + 0.6), 1), ang])
-            props = props[:18]
+            props = props[:20]
 
             # Synchronized sidewalk ped_loops & parked vehicle slots along real roads
             ped_loops = []
@@ -700,6 +824,8 @@ def main():
                 "ramps": ramps,
                 "intersections": inters,
             }
+            if building_polys:
+                chunk_obj["building_polys"] = building_polys
             if (cx, cz) in fixed_roundabouts:
                 chunk_obj["roundabouts"] = fixed_roundabouts[(cx, cz)]
                 roundabouts_total += len(fixed_roundabouts[(cx, cz)])
@@ -735,7 +861,7 @@ def main():
 
     origin_lat, origin_lon = godot_to_latlon(0.0, 0.0, ox, oz)
     manifest_obj = {
-        "version": "0.17.0",
+        "version": "0.17.1",
         "border_stitched_roads": border_stitched,
         "source_attribution": "Map: OpenCities (opencities.dev), (c) OpenStreetMap contributors, data under ODbL 1.0 + Vinish.dev 3D assets (CC BY 4.0) + Poly Haven (CC0 1.0) — Fictional Dubai-inspired Novara",
         "source_origin_latlon": [origin_lat, origin_lon],

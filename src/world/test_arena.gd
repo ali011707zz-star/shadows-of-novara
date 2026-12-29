@@ -34,6 +34,12 @@ func _ready() -> void:
 	_vehicle_spawn = vehicle.global_transform
 	_save_system.load_save()
 
+	# 0. Initialize bounded dynamic street lamp light pool before hub/chunks register lamps
+	var light_pool: StreetLightPool = StreetLightPool.new()
+	light_pool.name = "StreetLightPool"
+	add_child(light_pool)
+	light_pool.setup(2 if OS.get_name() == "Android" else 6)
+
 	# 1. Build iconic central Salim's Garage Hub & Novara Spire monument overlooking Downtown lakefront
 	_builder.build_hub_only(city_root)
 	DubaiArchitecture.spawn_novara_spire(city_root, Vector3(298.0, 0.0, -341.0))
@@ -83,7 +89,8 @@ func _ready() -> void:
 	_graphics_settings = GraphicsSettings.new()
 	_graphics_settings.name = "GraphicsSettings"
 	add_child(_graphics_settings)
-	_graphics_settings.setup(sun_light, _world_streamer, _traffic_manager, _pedestrian_manager, "medium", world_env)
+	var default_preset: String = "low" if OS.get_name() == "Android" else "medium"
+	_graphics_settings.setup(sun_light, _world_streamer, _traffic_manager, _pedestrian_manager, default_preset, world_env)
 
 	if hud_root != null and hud_root.open_world_hud != null:
 		hud_root.open_world_hud.bind_world_sources(_traffic_manager, _pedestrian_manager, _save_system.cash, _world_streamer, _graphics_settings)

@@ -125,19 +125,43 @@ func _process(delta: float) -> void:
 
 func _refresh_metrics() -> void:
 	var fps: int = Engine.get_frames_per_second()
+	var frame_ms: float = 1000.0 / float(maxi(fps, 1))
+	var cpu_ms: float = Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 	var draw_calls: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
 	var vis_objs: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)
+	var prims: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+	var nodes_cnt: int = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 	var mem_mb: float = float(OS.get_static_memory_usage()) / 1048576.0
 	var chunks_loaded: int = _streamer.get_loaded_chunk_count() if _streamer != null else 0
+	var total_chunks: int = int(_streamer.grid_dim * _streamer.grid_dim) if _streamer != null else 256
 	var cur_c: Vector2i = _streamer.get_current_chunk() if _streamer != null else Vector2i.ZERO
+	var lp: StreetLightPool = StreetLightPool.get_instance()
+	var lights_active: int = (1 + lp.get_active_light_count()) if lp != null else 1
+	var cols_cnt: int = _count_world_colliders()
 	var actor: Node3D = GameManager.active_vehicle if GameManager.is_driving() else GameManager.active_player
 	var dist_ar: String = _streamer.get_district_at(actor.global_position) if (_streamer != null and actor != null) else "نوفارا"
 	var veh_cnt: int = _traffic.get_all_vehicles().size() if _traffic != null else 0
 	var ped_cnt: int = _peds.get_active_count() if _peds != null else 0
+	var preset_str: String = _gfx.get_current_preset().to_upper() if _gfx != null else "MEDIUM"
 	_metrics_lbl.text = (
-		"FPS: %d  |  Draw Calls: %d\n" % [fps, draw_calls] +
-		"Visible Objects: %d  |  RAM: %.1f MB\n" % [vis_objs, mem_mb] +
-		"Chunks: %d / 64  (Cell %d,%d)\n" % [chunks_loaded, cur_c.x, cur_c.y] +
-		"Vehicles: %d  |  Citizens: %d\n" % [veh_cnt, ped_cnt] +
+		"FPS: %d  (%.1fms | CPU %.1fms)\n" % [fps, frame_ms, cpu_ms] +
+		"Draw Calls: %d  |  Objs: %d\n" % [draw_calls, vis_objs] +
+		"Prims: %d  |  Nodes: %d\n" % [prims, nodes_cnt] +
+		"Chunks: %d/%d (%d,%d) | Cols: %d\n" % [chunks_loaded, total_chunks, cur_c.x, cur_c.y, cols_cnt] +
+		"Lights: %d  |  RAM: %.1f MB\n" % [lights_active, mem_mb] +
+		"Veh: %d | Peds: %d | %s\n" % [veh_cnt, ped_cnt, preset_str] +
 		"المنطقة: %s" % dist_ar
 	)
+
+func _count_world_colliders() -> int:
+	if _streamer == null:
+		return 0
+	var total: int = 0
+	var stack: Array[Node] = [_streamer]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is CollisionShape3D:
+			total += 1
+		for ch: Node in cur.get_children():
+			stack.append(ch)
+	return total

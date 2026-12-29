@@ -691,9 +691,9 @@ func _update_distance_lod(delta: float) -> void:
 	if viewer == null or not is_instance_valid(viewer):
 		return
 	var dsq: float = global_position.distance_squared_to(viewer.global_position)
-	if not _using_lowpoly_lod and dsq > 95.0 * 95.0:
+	if not _using_lowpoly_lod and dsq > 34.0 * 34.0:
 		_set_lowpoly_lod_active(true)
-	elif _using_lowpoly_lod and dsq < 82.0 * 82.0:
+	elif _using_lowpoly_lod and dsq < 28.0 * 28.0:
 		_set_lowpoly_lod_active(false)
 
 func _set_lowpoly_lod_active(use_lp: bool) -> void:

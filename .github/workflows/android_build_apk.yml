@@ -153,6 +153,22 @@ jobs:
             gh release create v017-dubai-preview "${APK_PATH}" --title "Shadows of Novara v${APP_VER} (Dubai-Inspired City Preview)" --notes "نسخة معاينة v${APP_VER} لمدينة نوفارا المستوحاة من دبي (OpenCities ODbL 1.0) — فرع feat/novara-dubai-inspired-city-v017 (${GITHUB_SHA::7})." --prerelease
           fi
 
+      - name: Publish v0.17.1 Overhaul Preview APK (v0171-preview)
+        if: github.ref == 'refs/heads/fix/novara-city-geometry-lighting-performance-v0171' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APP_VER="$(grep -E '^config/version=' project.godot | cut -d'"' -f2 || echo '0.17.1')"
+          APK_PATH="build/android/${EXPORT_NAME}-debug.apk"
+          git tag -f v0171-preview
+          git push origin refs/tags/v0171-preview --force
+          if gh release view v0171-preview >/dev/null 2>&1; then
+            gh release upload v0171-preview "${APK_PATH}" --clobber
+            gh release edit v0171-preview --title "Shadows of Novara v${APP_VER} (Roads, Lighting & Performance Overhaul)" --notes "نسخة معاينة v${APP_VER} — إصلاح هندسة الطرق والمباني المقعرة والليل وأداء Android (فرع fix/novara-city-geometry-lighting-performance-v0171 — ${GITHUB_SHA::7})." --prerelease
+          else
+            gh release create v0171-preview "${APK_PATH}" --title "Shadows of Novara v${APP_VER} (Roads, Lighting & Performance Overhaul)" --notes "نسخة معاينة v${APP_VER} — إصلاح هندسة الطرق والمباني المقعرة والليل وأداء Android (فرع fix/novara-city-geometry-lighting-performance-v0171 — ${GITHUB_SHA::7})." --prerelease
+          fi
+
       - name: Publish v0.17.0 Preview APK (v017-preview)
         if: github.ref == 'refs/heads/feat/novara-vertical-slice-v017' && github.event_name != 'pull_request'
         env:

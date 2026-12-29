@@ -1,13 +1,14 @@
 class_name GraphicsSettings
 extends Node
-## Manages Mobile Graphics Quality Presets (Low / Medium / High) for Android Vulkan & GLES3.
-## Dynamically adjusts 3D resolution scale, shadows & blur, ACES Glow/Bloom, Coastal Water
-## shader quality, street furniture detail density, WorldStreamer radius/visibility,
-## active streamed vehicle cap, and active citizen cap.
+## Manages Mobile Graphics Quality Presets for Android Vulkan & GLES3 (v0.17.1).
+## Maps Performance/Balanced/Quality labels onto stable low/medium/high API keys:
+## - low (Performance): safe 30 FPS target for Helio G99 / Mali-G57 MC2 mid-range phones
+## - medium (Balanced): tuned shadows, gentle glow, pooled night lights & lean chunk radius
+## - high (Quality): full skyline draw distance, crisp shadows & full street lighting pool
 
 const PRESETS: Dictionary = {
 	"low": {
-		"label_ar": "منخفض",
+		"label_ar": "أداء",
 		"scale_3d": 0.72,
 		"shadows": false,
 		"shadow_dist": 45.0,
@@ -17,43 +18,46 @@ const PRESETS: Dictionary = {
 		"water_quality": 0.0,
 		"detail_scale": 0.45,
 		"stream_radius": 1,
-		"vis_end": 270.0,
+		"vis_end": 260.0,
 		"max_parked": 6,
 		"max_peds": 18,
+		"max_lights": 2,
 		"mip_bias": 0.45,
 		"mesh_lod": 1.6,
 	},
 	"medium": {
-		"label_ar": "متوسط",
-		"scale_3d": 0.94,
+		"label_ar": "متوازن",
+		"scale_3d": 0.84,
 		"shadows": true,
-		"shadow_dist": 105.0,
-		"shadow_blur": 1.2,
+		"shadow_dist": 72.0,
+		"shadow_blur": 1.0,
 		"glow": true,
-		"glow_intensity": 0.28,
+		"glow_intensity": 0.20,
 		"water_quality": 1.0,
-		"detail_scale": 0.85,
+		"detail_scale": 0.76,
 		"stream_radius": 2,
-		"vis_end": 410.0,
-		"max_parked": 12,
+		"vis_end": 340.0,
+		"max_parked": 10,
 		"max_peds": 28,
-		"mip_bias": 0.0,
-		"mesh_lod": 1.0,
+		"max_lights": 6,
+		"mip_bias": 0.15,
+		"mesh_lod": 1.15,
 	},
 	"high": {
-		"label_ar": "عالي",
+		"label_ar": "جودة",
 		"scale_3d": 1.0,
 		"shadows": true,
-		"shadow_dist": 130.0,
-		"shadow_blur": 1.8,
+		"shadow_dist": 115.0,
+		"shadow_blur": 1.6,
 		"glow": true,
-		"glow_intensity": 0.42,
+		"glow_intensity": 0.30,
 		"water_quality": 2.0,
 		"detail_scale": 1.0,
 		"stream_radius": 3,
-		"vis_end": 540.0,
-		"max_parked": 18,
+		"vis_end": 480.0,
+		"max_parked": 16,
 		"max_peds": 36,
+		"max_lights": 10,
 		"mip_bias": -0.25,
 		"mesh_lod": 0.75,
 	},
@@ -85,8 +89,12 @@ func get_current_preset() -> String:
 
 func apply_preset(preset_name: String) -> void:
 	var key: String = preset_name.to_lower()
+	match key:
+		"performance": key = "low"
+		"balanced": key = "medium"
+		"quality": key = "high"
 	if not PRESETS.has(key):
-		key = "medium"
+		key = "low" if OS.get_name() == "Android" else "medium"
 	_current_preset = key
 	var cfg: Dictionary = PRESETS[key] as Dictionary
 	var vp: Viewport = get_viewport()
@@ -112,4 +120,7 @@ func apply_preset(preset_name: String) -> void:
 		_traffic.set_quality_budget(int(cfg["max_parked"]))
 	if _peds != null:
 		_peds.set_quality_limit(int(cfg["max_peds"]))
+	var lp: StreetLightPool = StreetLightPool.get_instance()
+	if lp != null:
+		lp.set_max_lights(int(cfg["max_lights"]))
 	EventBus.graphics_quality_changed.emit(_current_preset)
